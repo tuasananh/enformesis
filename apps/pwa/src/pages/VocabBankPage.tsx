@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Plus, Search, Sparkles, Trash2, Volume2, X } from 'lucide-react';
-import type { EnrichResponse, LookupResponse } from '@enformesis/shared';
-import { db, saveVocabOffline, softDeleteVocabOffline } from '../db/dexie';
+import { Pencil, Plus, Search, Sparkles, Trash2, Volume2, X } from 'lucide-react';
+import type { EnrichResponse, LookupResponse, VocabEntry } from '@enformesis/shared';
+import { db, saveVocabOffline, softDeleteVocabOffline, updateVocabOffline } from '../db/dexie';
 import { playPronunciation } from '../lib/audio';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync } from '../sync/syncEngine';
@@ -13,6 +13,7 @@ export function VocabBankPage() {
 
   const [query, setQuery] = useState('');
   const [showAdd, setShowAdd] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<VocabEntry | null>(null);
 
   // Add Word Modal state
   const [term, setTerm] = useState('');
@@ -32,7 +33,7 @@ export function VocabBankPage() {
   const entries = useLiveQuery(async () => {
     const all = await db.vocab_entries
       .where('[user_id+deleted_at+client_updated_at]')
-      .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER])
+      .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
       .reverse()
       .toArray();
     if (!query.trim()) return all;
@@ -111,30 +112,8 @@ export function VocabBankPage() {
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!term.trim()) return;
-    const { cards } = await saveVocabOffline(userId, {
-      term,
-      pos,
-      ipa_uk: ipaUk,
-      ipa_us: ipaUs,
-      audio_uk_ref: audioUkRef,
-      audio_us_ref: audioUsRef,
-      en_meaning: enMeaning,
-      vi_meaning: viMeaning,
-      context_sentence: contextSentence,
-      collocations: collocationsText
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      tags: tagsText
-        .split(',')
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean),
-      source_site: 'pwa',
-    });
-
+  const openAddModal = () => {
+    setEditingEntry(null);
     setTerm('');
     setEnMeaning('');
     setViMeaning('');
@@ -146,8 +125,77 @@ export function VocabBankPage() {
     setContextSentence('');
     setCollocationsText('');
     setTagsText('');
+    setShowAdd(true);
+  };
+
+  const openEditModal = (entry: VocabEntry) => {
+    setEditingEntry(entry);
+    setTerm(entry.term);
+    setEnMeaning(entry.en_meaning);
+    setViMeaning(entry.vi_meaning);
+    setIpaUk(entry.ipa_uk);
+    setIpaUs(entry.ipa_us);
+    setAudioUkRef(entry.audio_uk_ref);
+    setAudioUsRef(entry.audio_us_ref);
+    setPos(entry.pos);
+    setContextSentence(entry.context_sentence);
+    setCollocationsText(entry.collocations.join(', '));
+    setTagsText(entry.tags.join(', '));
+    setShowAdd(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!term.trim()) return;
+    const collocations = collocationsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const tags = tagsText
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    if (editingEntry) {
+      await updateVocabOffline(editingEntry, {
+        term,
+        pos,
+        ipa_uk: ipaUk,
+        ipa_us: ipaUs,
+        en_meaning: enMeaning,
+        vi_meaning: viMeaning,
+        context_sentence: contextSentence,
+        collocations,
+        tags,
+      });
+      setShowAdd(false);
+      setEditingEntry(null);
+      showToast(`Updated "${term.trim()}".`);
+      scheduleDebouncedSync(userId);
+      return;
+    }
+
+    const { cards, deduplicated } = await saveVocabOffline(userId, {
+      term,
+      pos,
+      ipa_uk: ipaUk,
+      ipa_us: ipaUs,
+      audio_uk_ref: audioUkRef,
+      audio_us_ref: audioUsRef,
+      en_meaning: enMeaning,
+      vi_meaning: viMeaning,
+      context_sentence: contextSentence,
+      collocations,
+      tags,
+      source_site: 'pwa',
+    });
+
     setShowAdd(false);
-    showToast(`Saved "${term.trim()}" + ${cards.length} FSRS cards.`);
+    showToast(
+      deduplicated
+        ? `"${term.trim()}" already in Vocab Bank — merged details.`
+        : `Saved "${term.trim()}" + ${cards.length} FSRS cards.`
+    );
     scheduleDebouncedSync(userId);
   };
 
@@ -163,7 +211,7 @@ export function VocabBankPage() {
 
         <button
           type="button"
-          onClick={() => setShowAdd(true)}
+          onClick={openAddModal}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oxford hover:bg-indigo-800 text-white text-xs font-semibold shadow-xs transition"
         >
           <Plus className="h-4 w-4" />
@@ -188,7 +236,9 @@ export function VocabBankPage() {
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4">
           <div className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-bold text-base">Add IELTS Word</h2>
+              <h2 className="font-bold text-base">
+                {editingEntry ? `Edit "${editingEntry.term}"` : 'Add IELTS Word'}
+              </h2>
               <button
                 type="button"
                 onClick={() => setShowAdd(false)}
@@ -296,7 +346,7 @@ export function VocabBankPage() {
                 type="submit"
                 className="w-full py-3 rounded-2xl bg-oxford hover:bg-indigo-800 text-white font-semibold text-sm transition"
               >
-                Save &amp; Generate FSRS Cards
+                {editingEntry ? 'Save Changes' : 'Save & Generate FSRS Cards'}
               </button>
             </form>
           </div>
@@ -338,6 +388,14 @@ export function VocabBankPage() {
                   aria-label={`Play ${entry.term}`}
                 >
                   <Volume2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEditModal(entry)}
+                  className="p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 text-stone-400 hover:text-oxford"
+                  aria-label={`Edit ${entry.term}`}
+                >
+                  <Pencil className="h-4 w-4" />
                 </button>
                 <button
                   type="button"

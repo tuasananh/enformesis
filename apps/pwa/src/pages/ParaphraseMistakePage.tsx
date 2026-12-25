@@ -8,6 +8,7 @@ import {
   saveMistakeOffline,
   saveParaphraseOffline,
   saveVocabOffline,
+  softDeleteMistakeOffline,
   softDeleteParaphraseOffline,
 } from '../db/dexie';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
@@ -34,7 +35,7 @@ export function ParaphraseMistakePage() {
     () =>
       db.paraphrase_pairs
         .where('[user_id+deleted_at+client_updated_at]')
-        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER])
+        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .reverse()
         .toArray(),
     [userId]
@@ -44,7 +45,7 @@ export function ParaphraseMistakePage() {
     () =>
       db.mistakes
         .where('[user_id+deleted_at+client_updated_at]')
-        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER])
+        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .reverse()
         .toArray(),
     [userId]
@@ -55,12 +56,12 @@ export function ParaphraseMistakePage() {
     const [vLinked, pLinked] = await Promise.all([
       db.vocab_entries
         .where('[user_id+deleted_at+client_updated_at]')
-        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER])
+        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .filter((v) => v.source_mistake_id !== null)
         .toArray(),
       db.paraphrase_pairs
         .where('[user_id+deleted_at+client_updated_at]')
-        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER])
+        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .filter((p) => p.source_mistake_id !== null)
         .toArray(),
     ]);
@@ -73,7 +74,7 @@ export function ParaphraseMistakePage() {
   const handleAddParaphrase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!passagePhrase.trim() || !questionPhrase.trim()) return;
-    await saveParaphraseOffline(userId, {
+    const { deduplicated } = await saveParaphraseOffline(userId, {
       passage_phrase: passagePhrase,
       question_phrase: questionPhrase,
       passage_context: passageContext,
@@ -84,7 +85,11 @@ export function ParaphraseMistakePage() {
     setQuestionPhrase('');
     setPassageContext('');
     setNote('');
-    showToast('Saved Paraphrase Pair + 2 directional FSRS cards!');
+    showToast(
+      deduplicated
+        ? 'That Paraphrase Pair is already in your Vault.'
+        : 'Saved Paraphrase Pair + 2 directional FSRS cards!'
+    );
     scheduleDebouncedSync(userId);
   };
 
@@ -334,21 +339,35 @@ export function ParaphraseMistakePage() {
                         {m.question_type.replace(/_/g, ' ')}
                       </span>
                     </div>
-                    {inSrs ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Already in SRS
-                      </span>
-                    ) : (
+                    <div className="flex items-center gap-1.5">
+                      {inSrs ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Already in SRS
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleTurnMistakeIntoSrs(m)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-oxford dark:text-indigo-300 text-[11px] font-semibold hover:bg-indigo-100 transition"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          Turn into SRS Card
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => void handleTurnMistakeIntoSrs(m)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-oxford dark:text-indigo-300 text-[11px] font-semibold hover:bg-indigo-100 transition"
+                        onClick={async () => {
+                          await softDeleteMistakeOffline(m);
+                          showToast('Removed mistake trap.');
+                          scheduleDebouncedSync(userId);
+                        }}
+                        aria-label="Delete mistake"
+                        className="p-1 rounded-lg text-stone-400 hover:text-rose-600"
                       >
-                        <Sparkles className="h-3 w-3" />
-                        Turn into SRS Card
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                    )}
+                    </div>
                   </div>
                   <p className="text-sm text-ink dark:text-slate-100">{m.prompt_snippet}</p>
                   <div className="text-xs flex items-center gap-2">

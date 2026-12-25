@@ -122,7 +122,7 @@ export function SettingsPage() {
           ) : (
             <a
               href="/api/auth/google/start?return_to=/"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oxford text-white text-xs font-semibold hover:bg-indigo-800 transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oxford text-white text-xs font-semibold hover:bg-indigo-800 transition whitespace-nowrap shrink-0"
             >
               <LogIn className="h-3.5 w-3.5" />
               Sign in with Google

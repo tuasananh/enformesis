@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Flame, Layers, Target, TrendingUp } from 'lucide-react';
-import { db } from '../db/dexie';
+import { computeStudyDay } from '@enformesis/shared';
+import { db, readSyncMeta } from '../db/dexie';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 
 export function StatsPage() {
@@ -11,21 +12,22 @@ export function StatsPage() {
     const now = Date.now();
     const ninetyDaysAgo = now - 90 * 86_400_000;
 
-    const [cards, recentLogs, mistakes] = await Promise.all([
+    const [cards, recentLogs, mistakes, meta] = await Promise.all([
       db.cards
         .where('[user_id+deleted_at+suspended+fsrs_due_at]')
-        .between([userId, 0, 0, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER])
+        .between([userId, 0, 0, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER], true, true)
         .toArray(),
       // Bounded 90-day range scan (never full-table toArray)
       db.review_logs
         .where('[user_id+reviewed_at]')
-        .between([userId, ninetyDaysAgo], [userId, Number.MAX_SAFE_INTEGER])
+        .between([userId, ninetyDaysAgo], [userId, Number.MAX_SAFE_INTEGER], true, true)
         .filter((l) => l.revoked_at === 0)
         .toArray(),
       db.mistakes
         .where('[user_id+deleted_at+client_updated_at]')
-        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER])
+        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .toArray(),
+      readSyncMeta(userId),
     ]);
 
     const newCards = cards.filter((c) => c.fsrs_state === 0).length;
@@ -43,15 +45,20 @@ export function StatsPage() {
       byDay.set(l.study_day, (byDay.get(l.study_day) ?? 0) + 1);
     }
 
-    // Compute consecutive streak ending today or yesterday
-    const days = Array.from(byDay.keys()).sort().reverse();
+    // Compute consecutive streak ending on today's or yesterday's study_day (respecting user timezone + day_start)
+    const todayStudy = computeStudyDay(now, meta.timezone, meta.dayStart).studyDay;
+    const yesterdayStudy = computeStudyDay(now - 86_400_000, meta.timezone, meta.dayStart).studyDay;
     let streak = 0;
-    if (days.length > 0) {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      let cursor = new Date(`${days[0] === todayStr ? todayStr : days[0]!}T12:00:00Z`);
-      for (const day of days) {
+    const anchorDay = byDay.has(todayStudy)
+      ? todayStudy
+      : byDay.has(yesterdayStudy)
+        ? yesterdayStudy
+        : null;
+    if (anchorDay) {
+      let cursor = new Date(`${anchorDay}T12:00:00Z`);
+      while (true) {
         const expected = cursor.toISOString().slice(0, 10);
-        if (day === expected) {
+        if (byDay.has(expected)) {
           streak++;
           cursor = new Date(cursor.getTime() - 86_400_000);
         } else {
@@ -69,10 +76,10 @@ export function StatsPage() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
 
-    // Build last 42 days (6 weeks) heatmap
+    // Build last 42 study days (6 weeks) heatmap aligned to user timezone + day_start
     const heatmap: Array<{ day: string; count: number }> = [];
     for (let i = 41; i >= 0; i--) {
-      const d = new Date(now - i * 86_400_000).toISOString().slice(0, 10);
+      const d = computeStudyDay(now - i * 86_400_000, meta.timezone, meta.dayStart).studyDay;
       heatmap.push({ day: d, count: byDay.get(d) ?? 0 });
     }
 
