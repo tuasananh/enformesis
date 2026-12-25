@@ -1,0 +1,71 @@
+import type {
+  EnrichResponse,
+  LookupResponse,
+  QuestionType,
+  Skill,
+} from '@enformesis/shared';
+import type { ExtensionAuthState, ExtensionSettings } from './storage';
+
+export type ExtMessage =
+  | { type: 'LOOKUP_TERM'; term: string }
+  | { type: 'ENRICH_TERM'; term: string; contextSentence: string }
+  | {
+      type: 'CAPTURE_VOCAB';
+      term: string;
+      lookup?: LookupResponse | null;
+      enMeaning?: string;
+      viMeaning?: string;
+      collocations?: string[];
+      contextSentence: string;
+      sourceSite: string;
+      sourceTitle: string;
+      sourceUrl: string;
+      mediaTimestampSec?: number | null;
+      tags?: string[];
+    }
+  | {
+      type: 'CAPTURE_PARAPHRASE';
+      passagePhrase: string;
+      questionPhrase: string;
+      passageContext: string;
+      questionContext: string;
+      skill?: 'listening' | 'reading';
+      sourceSite: string;
+      sourceTitle: string;
+      sourceUrl: string;
+      note?: string | null;
+    }
+  | {
+      type: 'CAPTURE_MISTAKE';
+      skill: Skill;
+      questionType: QuestionType;
+      questionRef?: string | null;
+      promptSnippet: string;
+      userAnswer?: string | null;
+      correctAnswer: string;
+      trapNote?: string | null;
+      sourceSite: string;
+      sourceTitle: string;
+      sourceUrl: string;
+      alsoCreateVocabCard?: boolean;
+    }
+  | { type: 'PAIR_EXCHANGE'; pairCode: string }
+  | { type: 'GET_STATUS' }
+  | { type: 'DISCONNECT' };
+
+export interface StatusResponse {
+  auth: ExtensionAuthState;
+  settings: ExtensionSettings;
+}
+
+export type LookupMessageResponse =
+  | { ok: true; data: LookupResponse }
+  | { ok: false; error: string };
+
+export type EnrichMessageResponse =
+  | { ok: true; data: EnrichResponse }
+  | { ok: false; error: string };
+
+export type CaptureMessageResponse =
+  | { ok: true; synced: boolean; cardCount: number; message: string }
+  | { ok: false; error: string };
