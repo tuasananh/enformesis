@@ -16,6 +16,7 @@ import {
   undoReviewOffline,
 } from '../db/dexie';
 import { ReviewCardRenderer, type HydratedReviewCard } from '../components/ReviewCards';
+import { playPronunciation } from '../lib/audio';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync } from '../sync/syncEngine';
 
@@ -164,7 +165,17 @@ export function ReviewPage() {
     scheduleDebouncedSync(userId);
   };
 
-  // Desktop keyboard shortcuts: Space to flip, 1-4 to rate, Z to undo
+  const suspendedCount =
+    useLiveQuery(
+      () =>
+        db.cards
+          .where('[user_id+deleted_at+suspended+fsrs_due_at]')
+          .between([userId, 0, 1, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER], true, true)
+          .count(),
+      [userId]
+    ) ?? 0;
+
+  // Desktop keyboard shortcuts: Space to flip, 1-4 to rate, R to replay audio, Cmd/Ctrl+Z to undo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -174,6 +185,14 @@ export function ReviewPage() {
       if (e.code === 'Space' && !revealed && activeItem.card.card_type !== 'dictation') {
         e.preventDefault();
         setRevealed(true);
+      } else if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey && activeItem.vocab) {
+        e.preventDefault();
+        void playPronunciation({
+          text: activeItem.vocab.term,
+          audioRef:
+            defaultAccent === 'us' ? activeItem.vocab.audio_us_ref : activeItem.vocab.audio_uk_ref,
+          accent: defaultAccent,
+        });
       } else if (revealed && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')) {
         e.preventDefault();
         void handleRate(Number(e.key) as 1 | 2 | 3 | 4);
@@ -184,7 +203,19 @@ export function ReviewPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeItem, revealed, handleRate, handleUndo]);
+  }, [activeItem, revealed, handleRate, handleUndo, defaultAccent]);
+
+  const handleUnsuspendAll = async () => {
+    const suspended = await db.cards
+      .where('[user_id+deleted_at+suspended+fsrs_due_at]')
+      .between([userId, 0, 1, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER], true, true)
+      .toArray();
+    for (const c of suspended) {
+      await toggleSuspendCardOffline(c);
+    }
+    showToast(`Restored ${suspended.length} suspended card${suspended.length === 1 ? '' : 's'}.`);
+    scheduleDebouncedSync(userId);
+  };
 
   const handleLoadStarter = async () => {
     await seedStarterIeltsDeck(userId);
@@ -232,6 +263,16 @@ export function ReviewPage() {
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Undo
+            </button>
+          )}
+
+          {suspendedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleUnsuspendAll()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 transition"
+            >
+              Restore {suspendedCount} Suspended
             </button>
           )}
         </div>

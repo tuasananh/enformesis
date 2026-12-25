@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Volume2 } from 'lucide-react';
 import {
   gradeIeltsSpelling,
@@ -175,11 +175,20 @@ export function ReviewCardRenderer({
   const { card, vocab, paraphrase, mistake } = item;
   const [typed, setTyped] = useState('');
   const [grade, setGrade] = useState<SpellingGradeResult | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setTyped('');
     setGrade(null);
-  }, [card.id]);
+    // Auto-focus spelling input on desktop (avoid hijacking iOS touch keyboard)
+    if (
+      card.card_type === 'dictation' &&
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(pointer: fine)').matches
+    ) {
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
+  }, [card.id, card.card_type]);
 
   // 1. CLASSIC RECOGNITION CARD
   if (card.card_type === 'classic' && vocab) {
@@ -370,6 +379,7 @@ export function ReviewCardRenderer({
 
         <form onSubmit={handleCheckSpelling} className="mt-6 max-w-sm mx-auto">
           <input
+            ref={inputRef}
             type="text"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
@@ -393,7 +403,7 @@ export function ReviewCardRenderer({
 
         {revealed && (
           <div className="mt-5">
-            {grade && (
+            {grade ? (
               <div
                 className={`inline-flex flex-col items-center px-4 py-3 rounded-xl border ${
                   grade.passed
@@ -425,6 +435,15 @@ export function ReviewCardRenderer({
                       {seg.value}
                     </span>
                   ))}
+                </div>
+              </div>
+            ) : (
+              <div className="inline-flex flex-col items-center px-5 py-3 rounded-xl border border-indigo-200 bg-indigo-50/80 dark:border-indigo-900 dark:bg-indigo-950/40">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-oxford dark:text-indigo-300">
+                  Correct Spelling
+                </div>
+                <div className="mt-1 font-mono text-2xl font-bold text-ink dark:text-white">
+                  {vocab.term}
                 </div>
               </div>
             )}
