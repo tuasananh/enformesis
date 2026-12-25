@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DEFAULT_FSRS_PARAMS, uuidv7 } from '@enformesis/shared';
 import {
   ACCESS_COOKIE_NAME,
+  optionalAuth,
   REFRESH_COOKIE_NAME,
   requireAuth,
 } from '../lib/authMiddleware.js';
@@ -247,8 +248,11 @@ authRoutes.get('/google/callback', async (c) => {
   return c.redirect(`${targetBase.replace(/\/+$/, '')}${parsedState.returnTo}`);
 });
 
-authRoutes.get('/me', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+authRoutes.get('/me', optionalAuth, async (c) => {
+  const auth = c.get('auth');
+  if (!auth) {
+    return c.json({ authenticated: false, user: null });
+  }
   const user = await c.env.USER_DB.prepare(
     `SELECT id, email, display_name, avatar_url, timezone, day_start, fsrs_params_json, preferences_json, plan_tier, settings_updated_at, sync_seq
      FROM users WHERE id = ? AND deleted_at = 0`
@@ -256,19 +260,22 @@ authRoutes.get('/me', requireAuth, async (c) => {
     .bind(auth.userId)
     .first<Record<string, unknown>>();
 
-  if (!user) return c.json({ error: 'user_not_found' }, 404);
+  if (!user) return c.json({ authenticated: false, user: null });
   return c.json({
-    id: user.id,
-    email: user.email,
-    display_name: user.display_name,
-    avatar_url: user.avatar_url,
-    timezone: user.timezone,
-    day_start: user.day_start,
-    fsrs_params: JSON.parse(String(user.fsrs_params_json)),
-    preferences: JSON.parse(String(user.preferences_json)),
-    plan_tier: user.plan_tier,
-    settings_updated_at: user.settings_updated_at,
-    sync_seq: user.sync_seq,
+    authenticated: true,
+    user: {
+      id: user.id,
+      email: user.email,
+      display_name: user.display_name,
+      avatar_url: user.avatar_url,
+      timezone: user.timezone,
+      day_start: user.day_start,
+      fsrs_params: JSON.parse(String(user.fsrs_params_json)),
+      preferences: JSON.parse(String(user.preferences_json)),
+      plan_tier: user.plan_tier,
+      settings_updated_at: user.settings_updated_at,
+      sync_seq: user.sync_seq,
+    },
   });
 });
 
