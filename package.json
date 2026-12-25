@@ -1,0 +1,31 @@
+{
+  "name": "enformesis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unlimited FSRS IELTS Listening & Reading vocabulary companion — Desktop Chromium Extension + Offline-First iPhone/Desktop PWA + Zero-Burn Cloudflare Edge API",
+  "packageManager": "pnpm@10.11.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @enformesis/api dev",
+    "dev:pwa": "pnpm --filter @enformesis/pwa dev",
+    "dev:ext": "pnpm --filter @enformesis/extension dev",
+    "build": "pnpm --filter @enformesis/shared build && pnpm --filter @enformesis/pwa build && pnpm --filter @enformesis/api build && pnpm --filter @enformesis/extension build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:migrate:local": "pnpm --filter @enformesis/api db:migrate:local",
+    "db:seed:local": "pnpm --filter @enformesis/api db:seed:local"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd",
+      "sharp"
+    ]
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}
