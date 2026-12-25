@@ -105,13 +105,33 @@ authRoutes.get('/google/start', async (c) => {
   const safeReturnTo = returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/';
 
   const secure = isSecureRequest(c.req.url);
-  setCookie(c, OAUTH_STATE_COOKIE, JSON.stringify({ state, verifier, returnTo: safeReturnTo }), {
-    httpOnly: true,
-    secure,
-    sameSite: 'Lax',
-    path: '/api/auth/google',
-    maxAge: 600,
-  });
+  const reqOrigin = new URL(c.req.url).origin;
+  const refererOrigin = (() => {
+    try {
+      const ref = c.req.header('referer');
+      return ref ? new URL(ref).origin : null;
+    } catch {
+      return null;
+    }
+  })();
+  const configuredPwaOrigin = c.env.PWA_ORIGIN?.replace(/\/+$/, '') || null;
+  const returnOrigin =
+    refererOrigin && (refererOrigin === configuredPwaOrigin || refererOrigin === reqOrigin)
+      ? refererOrigin
+      : reqOrigin;
+
+  setCookie(
+    c,
+    OAUTH_STATE_COOKIE,
+    JSON.stringify({ state, verifier, returnTo: safeReturnTo, returnOrigin }),
+    {
+      httpOnly: true,
+      secure,
+      sameSite: 'Lax',
+      path: '/api/auth/google',
+      maxAge: 600,
+    }
+  );
 
   const redirectUri = `${new URL(c.req.url).origin}/api/auth/google/callback`;
   const params = new URLSearchParams({
@@ -144,7 +164,7 @@ authRoutes.get('/google/callback', async (c) => {
     return c.json({ error: 'invalid_oauth_state' }, 400);
   }
 
-  let parsedState: { state: string; verifier: string; returnTo: string };
+  let parsedState: { state: string; verifier: string; returnTo: string; returnOrigin?: string };
   try {
     parsedState = JSON.parse(rawStateCookie);
   } catch {
@@ -244,7 +264,7 @@ authRoutes.get('/google/callback', async (c) => {
   const issued = await issueSessionTokens(c.env, userId, tokenVersion, 'pwa', 'Browser PWA');
   setSessionCookies(c, issued.accessJwt, issued.refreshToken);
 
-  const targetBase = c.env.PWA_ORIGIN || new URL(c.req.url).origin;
+  const targetBase = parsedState.returnOrigin || new URL(c.req.url).origin;
   return c.redirect(`${targetBase.replace(/\/+$/, '')}${parsedState.returnTo}`);
 });
 
