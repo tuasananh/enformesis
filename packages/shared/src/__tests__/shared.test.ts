@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeContextHash,
+  computePairHash,
+  computeStudyDay,
+  DEFAULT_FSRS_PARAMS,
+  extractClozeSurfaceForm,
+  extractSurroundingSentence,
+  filterDueQueue,
+  forgetCard,
+  generateCardsForParaphrase,
+  generateCardsForVocab,
+  gradeIeltsSpelling,
+  normalizeCanonicalSourceId,
+  normalizeTermKey,
+  previewNextIntervals,
+  renderClozeSentence,
+  replayCardReviews,
+  scheduleCardReview,
+  StudyCardSchema,
+  undoCardReview,
+  uuidv7,
+  type ParaphrasePair,
+  type VocabEntry,
+} from '../index.js';
+
+describe('UUIDv7 and normalization helpers', () => {
+  it('generates monotonic RFC 9562 UUIDv7 strings', () => {
+    const a = uuidv7(1_700_000_000_000);
+    const b = uuidv7(1_700_000_000_000);
+    const c = uuidv7(1_700_000_000_001);
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(a < b).toBe(true);
+    expect(b < c).toBe(true);
+  });
+
+  it('preserves uppercase acronyms while lowercasing regular terms', () => {
+    expect(normalizeTermKey('US')).toBe('US');
+    expect(normalizeTermKey('us')).toBe('us');
+    expect(normalizeTermKey('Detrimental  Effect')).toBe('detrimental effect');
+  });
+
+  it('normalizes Study4 and YouTube URLs to canonical source IDs', () => {
+    expect(
+      normalizeCanonicalSourceId('https://study4.com/tests/1234/cambridge-18/results/99812/')
+    ).toBe('study4:test:1234');
+    expect(
+      normalizeCanonicalSourceId('https://www.youtube.com/watch?v=abc123XYZ&t=120s')
+    ).toBe('yt:abc123XYZ');
+    expect(normalizeCanonicalSourceId('javascript:alert(1)')).toBe('');
+  });
+});
+
+describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay', () => {
+  const now = Date.UTC(2026, 11, 25, 10, 0, 0);
+  const entry: VocabEntry = {
+    id: uuidv7(now),
+    user_id: 'guest',
+    source_mistake_id: null,
+    term: 'mitigate',
+    normalized_key: 'mitigate',
+    lemma: 'mitigate',
+    pos: 'verb',
+    sense_key: 'default',
+    context_hash: computeContextHash('Coastal wetlands mitigated the impact of seasonal storms.'),
+    ipa_uk: '/ˈmɪt.ɪ.ɡeɪt/',
+    ipa_us: '/ˈmɪt̬.ə.ɡeɪt/',
+    audio_uk_ref: 'dict:v1:en-gb:mitigate',
+    audio_us_ref: 'dict:v1:en-us:mitigate',
+    en_meaning: 'to make less severe, harmful, or painful',
+    vi_meaning: 'giảm nhẹ, làm dịu bớt',
+    accepted_answers: [],
+    context_sentence: 'Coastal wetlands mitigated the impact of seasonal storms.',
+    cloze_surface_form: 'mitigated',
+    source_site: 'study4',
+    source_title: 'Cambridge 18 Test 2',
+    source_canonical_id: 'study4:test:1802',
+    source_url: 'https://study4.com/tests/1802/cam18/',
+    media_timestamp_sec: null,
+    collocations: ['mitigate the impact', 'mitigate risks'],
+    tags: ['environment'],
+    source_pack_id: null,
+    source_pack_item_id: null,
+    deleted_at: 0,
+    client_updated_at: now,
+    sync_seq: 0,
+  };
+
+  it('auto-generates classic, cloze (inflected), and dictation cards passing Zod invariants', () => {
+    const cards = generateCardsForVocab(entry, now);
+    expect(cards.map((c) => c.card_type)).toEqual(['classic', 'cloze', 'dictation']);
+    for (const c of cards) {
+      expect(() => StudyCardSchema.parse(c)).not.toThrow();
+      expect(c.deleted_at).toBe(0);
+      expect(c.fsrs_last_review_at).toBeNull();
+    }
+  });
+
+  it('schedules reviews, supports exact rollback undo, forget(), and deterministic replay', () => {
+    const [classic] = generateCardsForVocab(entry, now);
+    expect(classic).toBeDefined();
+
+    const r1 = scheduleCardReview(classic!, 3, now + 1000, { params: DEFAULT_FSRS_PARAMS });
+    expect(r1.card.fsrs_reps).toBe(1);
+    expect(r1.card.fsrs_last_review_at).toBe(now + 1000);
+    expect(r1.reviewLog.prev_state).toBe(0);
+    expect(r1.reviewLog.prev_last_review_at).toBeNull();
+
+    // Undo restores exact New state with null fsrs_last_review_at
+    const undone = undoCardReview(r1.card, r1.reviewLog, now + 2000);
+    expect(undone.card.fsrs_state).toBe(0);
+    expect(undone.card.fsrs_reps).toBe(0);
+    expect(undone.card.fsrs_last_review_at).toBeNull();
+    expect(undone.revokedLog.revoked_at).toBe(now + 2000);
+    expect(() => StudyCardSchema.parse(undone.card)).not.toThrow();
+
+    // Multi-step review & deterministic replay
+    const r2 = scheduleCardReview(r1.card, 3, r1.card.fsrs_due_at + 60_000, {
+      params: DEFAULT_FSRS_PARAMS,
+    });
+    const replayed = replayCardReviews(classic!, [r2.reviewLog, r1.reviewLog], DEFAULT_FSRS_PARAMS, now);
+    expect(replayed.fsrs_due_at).toBe(r2.card.fsrs_due_at);
+    expect(replayed.fsrs_stability).toBeCloseTo(r2.card.fsrs_stability, 6);
+    expect(replayed.fsrs_learning_steps).toBe(r2.card.fsrs_learning_steps);
+
+    // Forget clears fsrs_last_review_at = null even when resetCount = false
+    const forgotten = forgetCard(r2.card, now + 999_999, false);
+    expect(forgotten.fsrs_state).toBe(0);
+    expect(forgotten.fsrs_last_review_at).toBeNull();
+    expect(() => StudyCardSchema.parse(forgotten)).not.toThrow();
+
+    // Interval previews produce readable labels
+    const previews = previewNextIntervals(r2.card, r2.card.fsrs_due_at);
+    expect(previews[1]).toBeTruthy();
+    expect(previews[3]).toBeTruthy();
+  });
+
+  it('computes study day respecting day_start boundary', () => {
+    // 2026-12-25 02:30 Asia/Ho_Chi_Minh (UTC+7) -> 2026-12-24 19:30 UTC
+    // With dayStart = 4, 02:30 local belongs to 2026-12-24!
+    const utcMs = Date.UTC(2026, 11, 24, 19, 30, 0);
+    const { studyDay, tzOffsetMin } = computeStudyDay(utcMs, 'Asia/Ho_Chi_Minh', 4);
+    expect(studyDay).toBe('2026-12-24');
+    expect(tzOffsetMin).toBe(420);
+  });
+
+  it('generates 2 directional paraphrase cards and filters dictation in Commute/Quiet mode', () => {
+    const pair: ParaphrasePair = {
+      id: uuidv7(now),
+      user_id: 'guest',
+      source_mistake_id: null,
+      skill: 'reading',
+      passage_phrase: 'detrimental effect',
+      question_phrase: 'harmful impact',
+      pair_hash: computePairHash('detrimental effect', 'harmful impact'),
+      passage_context: 'Noise pollution has a detrimental effect on marine mammals.',
+      question_context: 'Does noise have a harmful impact on sea life?',
+      source_site: 'study4',
+      source_title: 'Cam 18 Test 2',
+      source_canonical_id: 'study4:test:1802',
+      source_url: 'https://study4.com/tests/1802/',
+      note: null,
+      tags: ['tfng'],
+      source_pack_id: null,
+      source_pack_item_id: null,
+      deleted_at: 0,
+      client_updated_at: now,
+      sync_seq: 0,
+    };
+
+    const paraCards = generateCardsForParaphrase(pair, now);
+    expect(paraCards.map((c) => c.card_variant)).toEqual([
+      'passage_to_question',
+      'question_to_passage',
+    ]);
+    for (const c of paraCards) {
+      expect(() => StudyCardSchema.parse(c)).not.toThrow();
+    }
+
+    const allCards = [...generateCardsForVocab(entry, now), ...paraCards];
+    const quietDue = filterDueQueue(allCards, now + 1000, { commuteQuietMode: true });
+    expect(quietDue.some((c) => c.card_type === 'dictation')).toBe(false);
+    expect(quietDue.length).toBe(4);
+  });
+});
+
+describe('Cloze masking, IELTS spelling grader, and sentence boundary extraction', () => {
+  it('masks inflected surface forms accurately', () => {
+    const sentence = 'Urban planners mitigated flood risks by restoring wetlands.';
+    const surface = extractClozeSurfaceForm(sentence, 'mitigate');
+    expect(surface).toBe('mitigated');
+    const rendered = renderClozeSentence(sentence, surface);
+    expect(rendered).toEqual({
+      before: 'Urban planners ',
+      blank: 'mitigated',
+      after: ' flood risks by restoring wetlands.',
+    });
+  });
+
+  it('grades exact, UK/US variants, accepted answers, and typos strictly', () => {
+    expect(gradeIeltsSpelling('itinerary', 'itinerary').passed).toBe(true);
+    expect(gradeIeltsSpelling('color', 'colour')).toMatchObject({
+      status: 'uk_us_match',
+      passed: true,
+    });
+    expect(gradeIeltsSpelling('May 15', '15 May', ['May 15'])).toMatchObject({
+      status: 'accepted_variant',
+      passed: true,
+    });
+    const typo = gradeIeltsSpelling('accomodation', 'accommodation');
+    expect(typo.passed).toBe(false);
+    expect(typo.status).toBe('close');
+    expect(typo.distance).toBe(1);
+    expect(typo.diffs.some((d) => d.type === 'missing' && d.value === 'm')).toBe(true);
+  });
+
+  it('extracts surrounding sentence without splitting on abbreviations or decimals', () => {
+    const passage =
+      'Dr. Smith studied e.g. marine algae at 3.5 meters depth. Excessive heat was detrimental to coral reefs. Next sentence.';
+    const idx = passage.indexOf('detrimental');
+    expect(extractSurroundingSentence(passage, idx, idx + 'detrimental'.length)).toBe(
+      'Excessive heat was detrimental to coral reefs.'
+    );
+
+    const idx2 = passage.indexOf('algae');
+    expect(extractSurroundingSentence(passage, idx2, idx2 + 'algae'.length)).toBe(
+      'Dr. Smith studied e.g. marine algae at 3.5 meters depth.'
+    );
+  });
+});
