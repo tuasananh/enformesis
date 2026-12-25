@@ -83,7 +83,20 @@ function closePopover() {
   document.getElementById(HOST_ID)?.remove();
 }
 
-function speakWord(term: string, accent: 'uk' | 'us') {
+function speakWord(term: string, accent: 'uk' | 'us', apiOrigin?: string) {
+  if (apiOrigin && navigator.onLine !== false) {
+    const url = `${apiOrigin.replace(/\/+$/, '')}/api/audio/tts?text=${encodeURIComponent(term)}&accent=${accent}`;
+    const audio = new Audio(url);
+    audio.play().catch(() => {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(term);
+        u.lang = accent === 'us' ? 'en-US' : 'en-GB';
+        window.speechSynthesis.speak(u);
+      }
+    });
+    return;
+  }
   if ('speechSynthesis' in window) {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(term);
@@ -181,7 +194,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     const audioBtn = document.createElement('button');
     audioBtn.className = 'enf-audio';
     audioBtn.textContent = `🔊 ${settings.defaultAccent.toUpperCase()}`;
-    audioBtn.onclick = () => speakWord(payload.term, settings.defaultAccent);
+    audioBtn.onclick = () => speakWord(payload.term, settings.defaultAccent, settings.apiOrigin);
     meta.appendChild(audioBtn);
     body.appendChild(meta);
 

@@ -48,9 +48,8 @@ interface FreeDictApiEntry {
   }>;
 }
 
-function buildAudioRef(accent: 'en-gb' | 'en-us', word: string, rawUrl?: string): string | null {
-  if (!rawUrl || !rawUrl.startsWith('https://')) return null;
-  const slug = encodeURIComponent(word.toLowerCase());
+function buildAudioRef(accent: 'en-gb' | 'en-us', word: string): string {
+  const slug = encodeURIComponent(word.trim().toLowerCase());
   return `dict:v1:${accent}:${slug}`;
 }
 
@@ -90,8 +89,8 @@ async function fetchFreeDictionary(term: string): Promise<{
     if (!ipaUk && first.phonetic) ipaUk = first.phonetic;
     if (!ipaUs) ipaUs = ipaUk;
 
-    const audioUkRef = buildAudioRef('en-gb', term, audioUkRaw);
-    const audioUsRef = buildAudioRef('en-us', term, audioUsRaw ?? audioUkRaw);
+    const audioUkRef = buildAudioRef('en-gb', term);
+    const audioUsRef = buildAudioRef('en-us', term);
 
     const byPos = new Map<string, LookupPosEntry>();
     const synSet = new Set<string>();
@@ -244,8 +243,8 @@ lookupRoutes.get('/', async (c) => {
         pos: sense.pos,
         ipa_uk: enViResult?.ipa ?? '',
         ipa_us: enViResult?.ipa ?? '',
-        audio_uk_ref: null,
-        audio_us_ref: null,
+        audio_uk_ref: buildAudioRef('en-gb', resolvedLemma ?? lower),
+        audio_us_ref: buildAudioRef('en-us', resolvedLemma ?? lower),
         en_defs: [],
         vi_defs: sense.vi,
         examples: sense.examples ?? [],
