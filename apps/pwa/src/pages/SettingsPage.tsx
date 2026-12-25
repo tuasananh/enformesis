@@ -1,0 +1,248 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Download, KeyRound, Link2, LogIn, LogOut, ShieldCheck } from 'lucide-react';
+import { db, getOrCreateSyncMeta, purgeUserLocalData } from '../db/dexie';
+import { getActiveUserId, useUiStore } from '../store/uiStore';
+
+export function SettingsPage() {
+  const {
+    user,
+    setUser,
+    defaultAccent,
+    setDefaultAccent,
+    theme,
+    setTheme,
+    showToast,
+  } = useUiStore();
+  const userId = getActiveUserId(user);
+
+  const meta = useLiveQuery(() => getOrCreateSyncMeta(userId), [userId]);
+  const [retention, setRetention] = useState(0.9);
+  const [byokKey, setByokKey] = useState('');
+
+  useEffect(() => {
+    if (meta) setRetention(meta.fsrsParams.request_retention);
+  }, [meta]);
+
+  useEffect(() => {
+    void db.local_device_secrets.get('byok_gemini_key').then((row) => {
+      if (row?.value) setByokKey(row.value);
+    });
+  }, []);
+
+  const handleSaveFsrs = async (nextRetention: number) => {
+    setRetention(nextRetention);
+    const current = await getOrCreateSyncMeta(userId);
+    const now = Date.now();
+    await db.sync_meta.put({
+      ...current,
+      fsrsParams: { ...current.fsrsParams, request_retention: nextRetention },
+      settingsUpdatedAt: now,
+    });
+    showToast(`FSRS target retention set to ${Math.round(nextRetention * 100)}%.`);
+  };
+
+  const handleSaveByok = async () => {
+    const trimmed = byokKey.trim();
+    if (!trimmed) {
+      await db.local_device_secrets.delete('byok_gemini_key');
+      showToast('Cleared local BYOK Gemini key.');
+      return;
+    }
+    await db.local_device_secrets.put({
+      key: 'byok_gemini_key',
+      value: trimmed,
+      updated_at: Date.now(),
+    });
+    showToast('Saved Gemini key locally on this device only (never synced to server).');
+  };
+
+  const handleExportJson = async () => {
+    const [vocab, pairs, mistakes, cards, logs] = await Promise.all([
+      db.vocab_entries.filter((v) => v.user_id === userId && v.deleted_at === 0).toArray(),
+      db.paraphrase_pairs.filter((p) => p.user_id === userId && p.deleted_at === 0).toArray(),
+      db.mistakes.filter((m) => m.user_id === userId && m.deleted_at === 0).toArray(),
+      db.cards.filter((c) => c.user_id === userId && c.deleted_at === 0).toArray(),
+      db.review_logs.filter((l) => l.user_id === userId && l.revoked_at === 0).toArray(),
+    ]);
+    const blob = new Blob(
+      [JSON.stringify({ exportedAt: new Date().toISOString(), vocab, pairs, mistakes, cards, logs }, null, 2)],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `enformesis-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleLogout = async () => {
+    if (!user) return;
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {
+      // Proceed with local sign-out
+    }
+    await purgeUserLocalData(user.id);
+    setUser(null);
+    showToast('Signed out and cleared local account data.');
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight">Settings</h1>
+        <p className="text-xs text-stone-muted dark:text-slate-400">
+          Sync, FSRS scheduler, Chrome Extension pairing &amp; offline backup
+        </p>
+      </div>
+
+      {/* Account & Sync */}
+      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold">Cloud Sync Account</h2>
+            <p className="text-xs text-stone-muted dark:text-slate-400 mt-0.5">
+              {user
+                ? `Signed in as ${user.display_name} (${user.email})`
+                : 'Currently in Local-Only Guest Mode — sign in with Google to sync iPhone & Chrome Extension.'}
+            </p>
+          </div>
+          {user ? (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-slate-700 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-slate-800"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+          ) : (
+            <a
+              href="/api/auth/google/start?return_to=/"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oxford text-white text-xs font-semibold hover:bg-indigo-800 transition"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Sign in with Google
+            </a>
+          )}
+        </div>
+
+        <div className="pt-3 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="text-xs text-stone-600 dark:text-slate-300">
+            Pair your Desktop Chromium Extension (Study4 + YouTube 1-click capture)
+          </div>
+          <Link
+            to="/pair"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-oxford dark:text-indigo-300 text-xs font-semibold"
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            Pair Extension
+          </Link>
+        </div>
+      </section>
+
+      {/* FSRS & Study Preferences */}
+      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-4">
+        <h2 className="text-sm font-semibold">FSRS &amp; Study Preferences</h2>
+
+        <div className="space-y-1.5">
+          <div className="flex justify-between text-xs">
+            <span className="font-medium">Desired Memory Retention</span>
+            <span className="font-mono font-semibold text-oxford dark:text-indigo-300">
+              {Math.round(retention * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.8}
+            max={0.96}
+            step={0.01}
+            value={retention}
+            onChange={(e) => void handleSaveFsrs(Number(e.target.value))}
+            className="w-full accent-oxford"
+          />
+          <p className="text-[11px] text-stone-400">
+            90% is optimal for IELTS Band 6.5–8.0 (cuts daily review load by ~25% vs classic Anki).
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 pt-2">
+          <div>
+            <label className="text-xs font-medium block mb-1">Default Audio Accent</label>
+            <select
+              value={defaultAccent}
+              onChange={(e) => setDefaultAccent(e.target.value as 'uk' | 'us')}
+              className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+            >
+              <option value="uk">British (UK — IELTS Primary)</option>
+              <option value="us">American (US)</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-xs font-medium block mb-1">Theme</label>
+            <select
+              value={theme}
+              onChange={(e) => setTheme(e.target.value as 'system' | 'light' | 'dark')}
+              className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+            >
+              <option value="system">System</option>
+              <option value="light">Warm Paper (Light)</option>
+              <option value="dark">Deep Slate (Dark)</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      {/* Device-Local BYOK Gemini Key */}
+      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-oxford" />
+          <h2 className="text-sm font-semibold">Optional BYOK Gemini API Key (Device-Local Only)</h2>
+        </div>
+        <p className="text-xs text-stone-muted dark:text-slate-400">
+          Stored strictly in IndexedDB <code>local_device_secrets</code> on this device — never synced to D1.
+        </p>
+        <div className="flex gap-2">
+          <input
+            type="password"
+            value={byokKey}
+            onChange={(e) => setByokKey(e.target.value)}
+            placeholder="AIza..."
+            className="flex-1 px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs font-mono"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSaveByok()}
+            className="px-4 py-2 rounded-xl bg-ink dark:bg-indigo-600 text-white text-xs font-semibold"
+          >
+            Save Key
+          </button>
+        </div>
+      </section>
+
+      {/* Data Ownership & Backup */}
+      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="h-5 w-5 text-emerald-600" />
+          <div>
+            <div className="text-sm font-semibold">Export Full Backup (JSON)</div>
+            <div className="text-xs text-stone-muted">
+              Includes all unlimited vocabulary, FSRS states, and optimizer-ready review logs.
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleExportJson()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-slate-700 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-slate-800"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Export
+        </button>
+      </section>
+    </div>
+  );
+}
