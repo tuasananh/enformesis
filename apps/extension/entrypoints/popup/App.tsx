@@ -198,7 +198,14 @@ export function PopupApp() {
           <input
             className="input"
             value={settings.apiOrigin}
-            onChange={(e) => void updateSetting('apiOrigin', e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              const isLocalApi = val.includes('localhost:8787') || val.includes('127.0.0.1:8787');
+              void writeSettings({
+                apiOrigin: val,
+                pwaOrigin: isLocalApi ? 'http://localhost:5173' : val,
+              }).then(setSettings);
+            }}
             placeholder="http://localhost:8787"
           />
         </div>
