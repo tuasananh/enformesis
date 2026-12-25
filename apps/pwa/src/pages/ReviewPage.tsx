@@ -9,7 +9,7 @@ import {
 } from '@enformesis/shared';
 import {
   db,
-  getOrCreateSyncMeta,
+  readSyncMeta,
   recordReviewOffline,
   seedStarterIeltsDeck,
   toggleSuspendCardOffline,
@@ -64,30 +64,38 @@ export function ReviewPage() {
   const [typedAnswer, setTypedAnswer] = useState<string | null>(null);
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [lastUndo, setLastUndo] = useState<{ card: StudyCard; log: ReviewLog } | null>(null);
+  const [clockTick, setClockTick] = useState(0);
   const shownAtRef = useRef<number>(Date.now());
+
+  // Periodically tick due-queue clock so 1m intraday learning cards resurface automatically
+  useEffect(() => {
+    const id = setInterval(() => setClockTick((t) => t + 1), 15_000);
+    return () => clearInterval(id);
+  }, []);
 
   const totalCardCount =
     useLiveQuery(
       () =>
         db.cards
           .where('[user_id+deleted_at+suspended+fsrs_due_at]')
-          .between([userId, 0, 0, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER])
+          .between([userId, 0, 0, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER], true, true)
           .count(),
       [userId]
     ) ?? 0;
 
-  // Bounded Dexie compound index query (deleted_at = 0, suspended = 0, due <= now)
-  const dueQueue = useLiveQuery(async (): Promise<HydratedReviewCard[]> => {
+  // Bounded Dexie compound index query (deleted_at = 0, suspended = 0, ordered by fsrs_due_at ASC).
+  // Observing up to MAX_SAFE_INTEGER ensures newly created cards at future timestamps trigger liveQuery immediately.
+  const dueState = useLiveQuery(async (): Promise<{ totalDue: number; items: HydratedReviewCard[] }> => {
     const now = Date.now();
-    const rawDue = await db.cards
+    const rawActive = await db.cards
       .where('[user_id+deleted_at+suspended+fsrs_due_at]')
-      .between([userId, 0, 0, 0], [userId, 0, 0, now])
-      .limit(100)
+      .between([userId, 0, 0, 0], [userId, 0, 0, Number.MAX_SAFE_INTEGER], true, true)
+      .limit(200)
       .toArray();
 
-    const filtered = commuteQuietMode
-      ? rawDue.filter((c) => c.card_type !== 'dictation')
-      : rawDue;
+    const filtered = rawActive.filter(
+      (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation')
+    );
 
     // Hydrate only active + 5-card lookahead to keep mobile memory light
     const slice = filtered.slice(0, 6);
@@ -103,12 +111,12 @@ export function ReviewPage() {
         hydrated.push({ card, vocab, paraphrase, mistake });
       }
     }
-    return hydrated;
-  }, [userId, commuteQuietMode]);
+    return { totalDue: filtered.length, items: hydrated };
+  }, [userId, commuteQuietMode, clockTick]);
 
-  const activeItem = dueQueue?.[0];
+  const activeItem = dueState?.items[0];
 
-  const syncMeta = useLiveQuery(() => getOrCreateSyncMeta(userId), [userId]);
+  const syncMeta = useLiveQuery(() => readSyncMeta(userId), [userId]);
 
   const intervalPreviews = useMemo(() => {
     if (!activeItem) return null;
@@ -180,11 +188,12 @@ export function ReviewPage() {
 
   const handleLoadStarter = async () => {
     await seedStarterIeltsDeck(userId);
+    setClockTick((t) => t + 1);
     showToast('Added 3 IELTS Band 7.5 words + 1 Paraphrase Pair (11 FSRS cards).');
     scheduleDebouncedSync(userId);
   };
 
-  if (dueQueue === undefined) {
+  if (dueState === undefined) {
     return <div className="py-16 text-center text-sm text-stone-muted">Loading FSRS queue…</div>;
   }
 
@@ -195,8 +204,8 @@ export function ReviewPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight">Daily Review</h1>
           <p className="text-xs text-stone-muted dark:text-slate-400">
-            {dueQueue.length > 0
-              ? `${dueQueue.length}+ due now · ${sessionReviewed} reviewed this session`
+            {dueState.totalDue > 0
+              ? `${dueState.totalDue} due now · ${sessionReviewed} reviewed this session`
               : `${sessionReviewed} reviewed this session · Unlimited FSRS`}
           </p>
         </div>

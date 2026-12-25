@@ -42,12 +42,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       const now = Date.now();
       const cards = await db.cards
         .where('[user_id+deleted_at+suspended+fsrs_due_at]')
-        .between([userId, 0, 0, 0], [userId, 0, 0, now])
+        .between([userId, 0, 0, 0], [userId, 0, 0, Number.MAX_SAFE_INTEGER], true, true)
         .limit(200)
         .toArray();
-      return commuteQuietMode
-        ? cards.filter((c) => c.card_type !== 'dictation').length
-        : cards.length;
+      return cards.filter(
+        (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation')
+      ).length;
     }, [userId, commuteQuietMode]) ?? 0;
 
   const handleManualSync = async () => {

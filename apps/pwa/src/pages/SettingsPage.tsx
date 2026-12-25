@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, KeyRound, Link2, LogIn, LogOut, ShieldCheck } from 'lucide-react';
-import { db, getOrCreateSyncMeta, purgeUserLocalData } from '../db/dexie';
+import { db, getOrCreateSyncMeta, purgeUserLocalData, readSyncMeta } from '../db/dexie';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 
 export function SettingsPage() {
@@ -17,7 +17,7 @@ export function SettingsPage() {
   } = useUiStore();
   const userId = getActiveUserId(user);
 
-  const meta = useLiveQuery(() => getOrCreateSyncMeta(userId), [userId]);
+  const meta = useLiveQuery(() => readSyncMeta(userId), [userId]);
   const [retention, setRetention] = useState(0.9);
   const [byokKey, setByokKey] = useState('');
 

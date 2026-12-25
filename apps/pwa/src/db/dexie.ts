@@ -140,15 +140,9 @@ async function enqueueMutation(
   });
 }
 
-export async function getOrCreateSyncMeta(
-  userId: string,
-  database: EnformesisDB = db
-): Promise<SyncMetaRecord> {
-  const existing = await database.sync_meta.get(userId);
-  if (existing) return existing;
-
+export function buildDefaultSyncMeta(userId: string): SyncMetaRecord {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh';
-  const fresh: SyncMetaRecord = {
+  return {
     user_id: userId,
     lastSyncSeq: 0,
     lastSyncedAt: 0,
@@ -158,6 +152,27 @@ export async function getOrCreateSyncMeta(
     preferences: { ...DEFAULT_USER_PREFERENCES },
     settingsUpdatedAt: 0,
   };
+}
+
+/**
+ * Pure read-only sync_meta lookup safe inside Dexie useLiveQuery() read-only transactions.
+ */
+export async function readSyncMeta(
+  userId: string,
+  database: EnformesisDB = db
+): Promise<SyncMetaRecord> {
+  const existing = await database.sync_meta.get(userId);
+  return existing ?? buildDefaultSyncMeta(userId);
+}
+
+export async function getOrCreateSyncMeta(
+  userId: string,
+  database: EnformesisDB = db
+): Promise<SyncMetaRecord> {
+  const existing = await database.sync_meta.get(userId);
+  if (existing) return existing;
+
+  const fresh = buildDefaultSyncMeta(userId);
   await database.sync_meta.put(fresh);
   return fresh;
 }
@@ -593,7 +608,7 @@ export async function seedStarterIeltsDeck(
       tags: ['band-7.5', 'reading'],
     },
     database,
-    now
+    now - 30
   );
 
   await saveVocabOffline(
@@ -616,7 +631,7 @@ export async function seedStarterIeltsDeck(
       tags: ['environment', 'band-8'],
     },
     database,
-    now + 10
+    now - 20
   );
 
   await saveVocabOffline(
@@ -638,7 +653,7 @@ export async function seedStarterIeltsDeck(
       tags: ['listening-spelling', 'band-7'],
     },
     database,
-    now + 20
+    now - 10
   );
 
   await saveParaphraseOffline(
@@ -656,6 +671,6 @@ export async function seedStarterIeltsDeck(
       tags: ['tfng', 'paraphrase'],
     },
     database,
-    now + 30
+    now - 5
   );
 }

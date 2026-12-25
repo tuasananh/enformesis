@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ReviewPage } from './pages/ReviewPage';
 import { VocabBankPage } from './pages/VocabBankPage';
 import { ParaphraseMistakePage } from './pages/ParaphraseMistakePage';
@@ -30,9 +31,11 @@ export function App() {
       try {
         const res = await fetch('/api/auth/me', { credentials: 'include' });
         if (!cancelled && res.ok) {
-          const profile = (await res.json()) as AuthUser;
-          setUser(profile);
-          void runGuestToAccountMigration(profile.id).catch(() => {});
+          const data = (await res.json()) as { authenticated?: boolean; user?: AuthUser | null };
+          if (data.authenticated && data.user) {
+            setUser(data.user);
+            void runGuestToAccountMigration(data.user.id).catch(() => {});
+          }
         }
       } catch {
         // Offline boot: seamlessly remain in local cache / Guest Mode
@@ -47,18 +50,20 @@ export function App() {
   }, [setUser, setAuthChecked]);
 
   return (
-    <BrowserRouter>
-      <AppShell>
-        <Routes>
-          <Route path="/" element={<ReviewPage />} />
-          <Route path="/vocab" element={<VocabBankPage />} />
-          <Route path="/vault" element={<ParaphraseMistakePage />} />
-          <Route path="/stats" element={<StatsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/pair" element={<PairPage />} />
-        </Routes>
-      </AppShell>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<ReviewPage />} />
+            <Route path="/vocab" element={<VocabBankPage />} />
+            <Route path="/vault" element={<ParaphraseMistakePage />} />
+            <Route path="/stats" element={<StatsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/pair" element={<PairPage />} />
+          </Routes>
+        </AppShell>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }
 
