@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowRight, CheckCircle2, Plus, Sparkles, Trash2 } from 'lucide-react';
-import { QUESTION_TYPE_VALUES, type MistakeEntry, type QuestionType, type Skill } from '@enformesis/shared';
+import { QUESTION_TYPE_VALUES, type LookupResponse, type MistakeEntry, type QuestionType, type Skill } from '@enformesis/shared';
 import {
   db,
   saveMistakeOffline,
@@ -122,10 +122,45 @@ export function ParaphraseMistakePage() {
   };
 
   const handleTurnMistakeIntoSrs = async (m: MistakeEntry) => {
+    let ipaUk = '';
+    let ipaUs = '';
+    let pos: string | null = null;
+    let enMeaning = '';
+    let viMeaning = '';
+    let audioUkRef: string | null = null;
+    let audioUsRef: string | null = null;
+
+    if (navigator.onLine !== false) {
+      try {
+        const res = await fetch(`/api/lookup?term=${encodeURIComponent(m.correct_answer.trim())}`);
+        if (res.ok) {
+          const data = (await res.json()) as LookupResponse;
+          const first = data.entries[0];
+          if (first) {
+            pos = first.pos;
+            ipaUk = first.ipa_uk;
+            ipaUs = first.ipa_us;
+            enMeaning = first.en_defs[0] || '';
+            viMeaning = first.vi_defs.join('; ');
+            audioUkRef = first.audio_uk_ref;
+            audioUsRef = first.audio_us_ref;
+          }
+        }
+      } catch {
+        // Offline fallback: save without dictionary enrichment
+      }
+    }
+
     await saveVocabOffline(userId, {
       term: m.correct_answer,
+      pos,
+      ipa_uk: ipaUk,
+      ipa_us: ipaUs,
+      audio_uk_ref: audioUkRef,
+      audio_us_ref: audioUsRef,
       context_sentence: m.prompt_snippet,
-      en_meaning: m.trap_note || `IELTS ${m.skill} (${m.question_type.replace(/_/g, ' ')})`,
+      en_meaning: enMeaning,
+      vi_meaning: viMeaning,
       accepted_answers: m.accepted_answers,
       source_mistake_id: m.id,
       source_site: m.source_site || 'study4',
