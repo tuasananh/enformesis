@@ -1,0 +1,6 @@
+# Copy to apps/api/.dev.vars for local development (never commit .dev.vars!)
+JWT_SECRET=replace-with-32-plus-char-random-local-dev-secret-key
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GEMINI_API_KEY=
+ALLOWED_EXTENSION_IDS=

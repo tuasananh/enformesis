@@ -1,0 +1,28 @@
+{
+  "name": "@enformesis/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "build": "tsc --noEmit -p tsconfig.json && wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply USER_DB --local -y && wrangler d1 migrations apply DICT_DB --local -y",
+    "db:seed:local": "wrangler d1 execute DICT_DB --local --file=./migrations/dict/0002_seed_core_ielts.sql"
+  },
+  "dependencies": {
+    "@enformesis/shared": "workspace:*",
+    "drizzle-orm": "^0.43.1",
+    "hono": "^4.7.10",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250520.0",
+    "@types/node": "^22.15.0",
+    "drizzle-kit": "^0.31.1",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.18.0"
+  }
+}
