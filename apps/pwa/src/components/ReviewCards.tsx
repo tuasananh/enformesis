@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, ExternalLink, Volume2, XCircle } from 'lucide-react';
 import {
+  fnv1a32,
   gradeIeltsSpelling,
   renderClozeSentence,
   type MistakeEntry,
@@ -16,7 +17,53 @@ export interface HydratedReviewCard {
   card: StudyCard;
   vocab?: VocabEntry;
   paraphrase?: ParaphrasePair;
+  paraphraseDistractors?: string[];
   mistake?: MistakeEntry;
+}
+
+const FALLBACK_IELTS_DISTRACTORS: readonly string[] = [
+  'expanded habitats for local animals',
+  'had no measurable effect on fauna',
+  'relocated coastal marine plants',
+  'demonstrated a negligible decline',
+  'remained largely unchanged over time',
+  'challenged prevailing scientific assumptions',
+  'reduced reliance on public subsidies',
+  'accelerated urban infrastructure growth',
+  'confirmed through longitudinal field trials',
+  'restricted access to historical archives',
+];
+
+function buildQuickMatchOptions(
+  cardId: string,
+  reps: number,
+  correctPhrase: string,
+  deckDistractors: readonly string[]
+): string[] {
+  const normCorrect = correctPhrase.trim().toLowerCase();
+  const seen = new Set<string>([normCorrect]);
+  const pool: string[] = [];
+
+  for (const candidate of [...deckDistractors, ...FALLBACK_IELTS_DISTRACTORS]) {
+    const clean = candidate.trim();
+    const norm = clean.toLowerCase();
+    if (!clean || seen.has(norm)) continue;
+    seen.add(norm);
+    pool.push(clean);
+    if (pool.length >= 3) break;
+  }
+
+  // Deterministic Fisher-Yates shuffle seeded by (cardId, reps) so order changes across reviews
+  const options = [correctPhrase.trim(), ...pool.slice(0, 3)];
+  let seed = fnv1a32(`${cardId}:${reps}`);
+  for (let i = options.length - 1; i > 0; i--) {
+    seed = Math.imul(seed ^ (seed >>> 15), 0x85ebca6b) >>> 0;
+    const j = seed % (i + 1);
+    const tmp = options[i]!;
+    options[i] = options[j]!;
+    options[j] = tmp;
+  }
+  return options;
 }
 
 interface CardRendererProps {
@@ -172,14 +219,16 @@ export function ReviewCardRenderer({
   defaultAccent,
   onReveal,
 }: CardRendererProps) {
-  const { card, vocab, paraphrase, mistake } = item;
+  const { card, vocab, paraphrase, paraphraseDistractors, mistake } = item;
   const [typed, setTyped] = useState('');
   const [grade, setGrade] = useState<SpellingGradeResult | null>(null);
+  const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setTyped('');
     setGrade(null);
+    setSelectedChoice(null);
     // Auto-focus spelling input on desktop (avoid hijacking iOS touch keyboard)
     if (
       card.card_type === 'dictation' &&
@@ -189,6 +238,36 @@ export function ReviewCardRenderer({
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [card.id, card.card_type]);
+
+  const quickMatchOptions = useMemo(() => {
+    if (card.card_type !== 'paraphrase' || !paraphrase) return [];
+    const isP2Q = card.card_variant === 'passage_to_question';
+    const answerPhrase = isP2Q ? paraphrase.question_phrase : paraphrase.passage_phrase;
+    return buildQuickMatchOptions(
+      card.id,
+      card.fsrs_reps,
+      answerPhrase,
+      paraphraseDistractors ?? []
+    );
+  }, [card.id, card.card_type, card.card_variant, card.fsrs_reps, paraphrase, paraphraseDistractors]);
+
+  // Desktop keyboard shortcuts A/B/C/D for Paraphrase Quick-Match
+  useEffect(() => {
+    if (card.card_type !== 'paraphrase' || revealed || quickMatchOptions.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const idx = ['a', 'b', 'c', 'd'].indexOf(e.key.toLowerCase());
+      const picked = idx >= 0 ? quickMatchOptions[idx] : undefined;
+      if (picked) {
+        e.preventDefault();
+        setSelectedChoice(picked);
+        onReveal(picked);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [card.card_type, revealed, quickMatchOptions, onReveal]);
 
   // 1. CLASSIC RECOGNITION CARD
   if (card.card_type === 'classic' && vocab) {
@@ -260,21 +339,30 @@ export function ReviewCardRenderer({
     );
   }
 
-  // 3. DIRECTIONAL IELTS PARAPHRASE CARD
+  // 3. DIRECTIONAL IELTS PARAPHRASE QUICK-MATCH QUIZ CARD
   if (card.card_type === 'paraphrase' && paraphrase) {
     const isP2Q = card.card_variant === 'passage_to_question';
     const promptPhrase = isP2Q ? paraphrase.passage_phrase : paraphrase.question_phrase;
-    const answerPhrase = isP2Q ? paraphrase.question_phrase : paraphrase.passage_phrase;
+    const answerPhrase = (isP2Q ? paraphrase.question_phrase : paraphrase.passage_phrase).trim();
     const promptLabel = isP2Q ? 'Reading / Listening Passage' : 'IELTS Question Statement';
-    const targetLabel = isP2Q ? 'IELTS Question Paraphrase' : 'Original Passage Phrasing';
+    const questionPrompt = isP2Q
+      ? 'Which IELTS question phrase matches this meaning?'
+      : 'Which passage phrasing matches this IELTS question?';
+    const letters = ['A', 'B', 'C', 'D'] as const;
+
+    const handlePick = (option: string) => {
+      if (revealed) return;
+      setSelectedChoice(option);
+      onReveal(option);
+    };
 
     return (
       <div className="text-center">
         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-          IELTS Paraphrase · {isP2Q ? 'Passage → Question' : 'Question → Passage'}
+          Paraphrase Quick-Match · {isP2Q ? 'Passage → Question' : 'Question → Passage'}
         </span>
 
-        <div className="mt-6">
+        <div className="mt-5">
           <div className="text-xs uppercase tracking-wider text-stone-400 font-semibold">
             {promptLabel}
           </div>
@@ -282,27 +370,69 @@ export function ReviewCardRenderer({
             “{promptPhrase}”
           </p>
           {isP2Q && paraphrase.passage_context && (
-            <p className="mt-3 font-serif text-sm text-stone-500 dark:text-slate-400 italic">
+            <p className="mt-2.5 font-serif text-sm text-stone-500 dark:text-slate-400 italic">
               {paraphrase.passage_context}
             </p>
           )}
           {!isP2Q && paraphrase.question_context && (
-            <p className="mt-3 font-serif text-sm text-stone-500 dark:text-slate-400 italic">
+            <p className="mt-2.5 font-serif text-sm text-stone-500 dark:text-slate-400 italic">
               {paraphrase.question_context}
             </p>
           )}
         </div>
 
+        <div className="mt-6 text-left space-y-2.5">
+          <div className="text-xs font-semibold text-stone-500 dark:text-slate-400 text-center mb-2">
+            {questionPrompt}
+          </div>
+          <div className="grid gap-2">
+            {quickMatchOptions.map((option, idx) => {
+              const isCorrect = option.toLowerCase() === answerPhrase.toLowerCase();
+              const isSelected = selectedChoice === option;
+              let btnStyle =
+                'border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950/70 hover:border-oxford dark:hover:border-indigo-400 text-ink dark:text-slate-100';
+
+              if (revealed) {
+                if (isCorrect) {
+                  btnStyle =
+                    'border-emerald-400 dark:border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold';
+                } else if (isSelected && !isCorrect) {
+                  btnStyle =
+                    'border-rose-400 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200';
+                } else {
+                  btnStyle =
+                    'border-stone-200/60 dark:border-slate-800 bg-stone-50/60 dark:bg-slate-900/40 text-stone-400 dark:text-slate-500 opacity-70';
+                }
+              }
+
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  disabled={revealed}
+                  onClick={() => handlePick(option)}
+                  className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-sm text-left transition ${btnStyle}`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className="h-6 w-6 rounded-lg bg-stone-200/70 dark:bg-slate-800 text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
+                      {letters[idx]}
+                    </span>
+                    <span className="leading-snug">{option}</span>
+                  </span>
+                  {revealed && isCorrect && (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  )}
+                  {revealed && isSelected && !isCorrect && (
+                    <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {revealed && (
-          <div className="mt-6 pt-5 border-t border-stone-200/80 dark:border-slate-800 space-y-3 text-left">
-            <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50 p-4 text-center">
-              <div className="text-[11px] uppercase tracking-wider font-semibold text-amber-700 dark:text-amber-300">
-                {targetLabel}
-              </div>
-              <p className="mt-1 text-xl font-semibold text-ink dark:text-white">
-                {answerPhrase}
-              </p>
-            </div>
+          <div className="mt-5 pt-4 border-t border-stone-200/80 dark:border-slate-800 space-y-2.5 text-left">
             {paraphrase.note && (
               <p className="text-sm text-stone-600 dark:text-slate-300 leading-relaxed">
                 {paraphrase.note}

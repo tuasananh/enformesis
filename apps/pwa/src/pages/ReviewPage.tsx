@@ -100,6 +100,15 @@ export function ReviewPage() {
 
     // Hydrate only active + 5-card lookahead to keep mobile memory light
     const slice = filtered.slice(0, 6);
+    const hasParaphrase = slice.some((c) => c.card_type === 'paraphrase');
+    const otherPairs = hasParaphrase
+      ? await db.paraphrase_pairs
+          .where('[user_id+deleted_at+client_updated_at]')
+          .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
+          .limit(30)
+          .toArray()
+      : [];
+
     const hydrated: HydratedReviewCard[] = [];
     for (const card of slice) {
       const vocab = card.entry_id ? await db.vocab_entries.get(card.entry_id) : undefined;
@@ -108,8 +117,15 @@ export function ReviewPage() {
         : undefined;
       const mistakeId = vocab?.source_mistake_id ?? paraphrase?.source_mistake_id ?? null;
       const mistake = mistakeId ? await db.mistakes.get(mistakeId) : undefined;
+      const paraphraseDistractors = paraphrase
+        ? otherPairs
+            .filter((p) => p.id !== paraphrase.id)
+            .map((p) =>
+              card.card_variant === 'passage_to_question' ? p.question_phrase : p.passage_phrase
+            )
+        : undefined;
       if (vocab || paraphrase) {
-        hydrated.push({ card, vocab, paraphrase, mistake });
+        hydrated.push({ card, vocab, paraphrase, paraphraseDistractors, mistake });
       }
     }
     return { totalDue: filtered.length, items: hydrated };
@@ -310,10 +326,14 @@ export function ReviewPage() {
               <button
                 type="button"
                 onClick={() => setRevealed(true)}
-                className="w-full py-3.5 rounded-2xl bg-oxford hover:bg-indigo-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.99]"
+                className={
+                  activeItem.card.card_type === 'paraphrase'
+                    ? 'w-full py-2.5 rounded-2xl border border-stone-200 dark:border-slate-700 text-stone-500 dark:text-slate-400 hover:bg-stone-50 dark:hover:bg-slate-800 font-medium text-xs flex items-center justify-center gap-1.5 transition'
+                    : 'w-full py-3.5 rounded-2xl bg-oxford hover:bg-indigo-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.99]'
+                }
               >
                 <Eye className="h-4 w-4" />
-                Show Answer
+                {activeItem.card.card_type === 'paraphrase' ? 'Skip & Reveal Answer' : 'Show Answer'}
                 <span className="hidden sm:inline text-xs opacity-70 font-normal">(Space)</span>
               </button>
             ) : (
