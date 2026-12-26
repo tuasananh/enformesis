@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Copy, KeyRound, LogIn } from 'lucide-react';
+import { fetchWithRefresh } from '../lib/apiClient';
 import { useUiStore } from '../store/uiStore';
 
 export function PairPage() {
@@ -11,9 +12,8 @@ export function PairPage() {
   const handleGenerate = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/pair/start', {
+      const res = await fetchWithRefresh('/api/auth/pair/start', {
         method: 'POST',
-        credentials: 'include',
       });
       if (!res.ok) {
         showToast('Please sign in with Google first.');

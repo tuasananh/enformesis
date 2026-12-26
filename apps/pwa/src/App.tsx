@@ -8,11 +8,14 @@ import { ParaphraseMistakePage } from './pages/ParaphraseMistakePage';
 import { StatsPage } from './pages/StatsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PairPage } from './pages/PairPage';
+import { readSyncMeta } from './db/dexie';
+import { refreshSessionCookie } from './lib/apiClient';
 import { getActiveUserId, useUiStore, type AuthUser } from './store/uiStore';
 import { bindSyncLifecycle, runGuestToAccountMigration } from './sync/syncEngine';
 
 export function App() {
-  const { setUser, setAuthChecked, theme } = useUiStore();
+  const { user, setUser, setAuthChecked, hydratePreferences, theme } = useUiStore();
+  const activeUserId = getActiveUserId(user);
 
   // Apply light/dark theme class to <html>
   useEffect(() => {
@@ -22,20 +25,45 @@ export function App() {
     root.classList.toggle('dark', isDark);
   }, [theme]);
 
-  // Bootstrap session + bind offline/visibility sync lifecycle
+  // Hydrate Zustand UI preferences from Dexie sync_meta for the active user
+  useEffect(() => {
+    let cancelled = false;
+    void readSyncMeta(activeUserId)
+      .then((meta) => {
+        if (!cancelled && meta.settingsUpdatedAt > 0) {
+          hydratePreferences(meta.preferences);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUserId, hydratePreferences]);
+
+  // Bootstrap session (with silent 15m -> 90d refresh recovery) + bind sync lifecycle
   useEffect(() => {
     bindSyncLifecycle(() => getActiveUserId(useUiStore.getState().user));
 
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch('/api/auth/me', { credentials: 'include' });
-        if (!cancelled && res.ok) {
-          const data = (await res.json()) as { authenticated?: boolean; user?: AuthUser | null };
-          if (data.authenticated && data.user) {
-            setUser(data.user);
-            void runGuestToAccountMigration(data.user.id).catch(() => {});
+        const fetchMe = async () => {
+          const res = await fetch('/api/auth/me', { credentials: 'include' });
+          if (!res.ok) return null;
+          return (await res.json()) as { authenticated?: boolean; user?: AuthUser | null };
+        };
+
+        let data = await fetchMe();
+        if (!cancelled && data && !data.authenticated) {
+          const refreshed = await refreshSessionCookie();
+          if (!cancelled && refreshed) {
+            data = await fetchMe();
           }
+        }
+
+        if (!cancelled && data?.authenticated && data.user) {
+          setUser(data.user);
+          void runGuestToAccountMigration(data.user.id).catch(() => {});
         }
       } catch {
         // Offline boot: seamlessly remain in local cache / Guest Mode

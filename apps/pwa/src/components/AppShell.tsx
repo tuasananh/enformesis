@@ -13,9 +13,9 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db/dexie';
+import { db, saveUserSettingsOffline } from '../db/dexie';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
-import { syncNow } from '../sync/syncEngine';
+import { scheduleDebouncedSync, syncNow } from '../sync/syncEngine';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Review', icon: Layers },
@@ -40,15 +40,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const dueCount =
     useLiveQuery(async () => {
       const now = Date.now();
-      const cards = await db.cards
+      return db.cards
         .where('[user_id+deleted_at+suspended+fsrs_due_at]')
         .between([userId, 0, 0, 0], [userId, 0, 0, Number.MAX_SAFE_INTEGER], true, true)
-        .limit(200)
-        .toArray();
-      return cards.filter(
-        (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation'),
-      ).length;
+        .filter((c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation'))
+        .count();
     }, [userId, commuteQuietMode]) ?? 0;
+
+  const handleToggleQuietMode = () => {
+    const nextQuiet = !commuteQuietMode;
+    toggleCommuteQuietMode();
+    void saveUserSettingsOffline(userId, { preferences: { commuteQuietMode: nextQuiet } }).then(
+      () => scheduleDebouncedSync(userId),
+    );
+  };
 
   const handleManualSync = async () => {
     if (!user) {
@@ -112,7 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="space-y-2 border-t border-stone-200/80 pt-4 dark:border-slate-800">
           <button
             type="button"
-            onClick={toggleCommuteQuietMode}
+            onClick={handleToggleQuietMode}
             className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium transition ${
               commuteQuietMode
                 ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
@@ -162,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={toggleCommuteQuietMode}
+            onClick={handleToggleQuietMode}
             title="Toggle Commute / Quiet Mode"
             className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
               commuteQuietMode

@@ -60,6 +60,7 @@ interface UiState extends PersistedUiPrefs {
   toastMessage: string | null;
   setUser: (user: AuthUser | null) => void;
   setAuthChecked: (checked: boolean) => void;
+  hydratePreferences: (prefs: Partial<PersistedUiPrefs>) => void;
   toggleCommuteQuietMode: () => void;
   toggleShowVietnamese: () => void;
   setDefaultAccent: (accent: 'uk' | 'us') => void;
@@ -79,6 +80,25 @@ export const useUiStore = create<UiState>((set) => ({
   toastMessage: null,
   setUser: (user) => set({ user }),
   setAuthChecked: (authChecked) => set({ authChecked }),
+  hydratePreferences: (prefs) =>
+    set((s) => {
+      const next: PersistedUiPrefs = {
+        commuteQuietMode: prefs.commuteQuietMode ?? s.commuteQuietMode,
+        showVietnamese: prefs.showVietnamese ?? s.showVietnamese,
+        defaultAccent:
+          prefs.defaultAccent === 'us'
+            ? 'us'
+            : prefs.defaultAccent === 'uk'
+              ? 'uk'
+              : s.defaultAccent,
+        theme:
+          prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'system'
+            ? prefs.theme
+            : s.theme,
+      };
+      savePrefs(next);
+      return next;
+    }),
   toggleCommuteQuietMode: () =>
     set((s) => {
       const next = { ...s, commuteQuietMode: !s.commuteQuietMode };

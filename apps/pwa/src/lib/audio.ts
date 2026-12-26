@@ -30,9 +30,19 @@ export async function playPronunciation(opts: {
       const audio = new Audio(audioUrl);
       audio.playbackRate = rate;
       activeAudio = audio;
-      await audio.play();
+      await Promise.race([
+        audio.play(),
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('audio_play_timeout')), 5_000);
+        }),
+      ]);
       return true;
     } catch {
+      if (activeAudio) {
+        activeAudio.pause();
+        activeAudio.src = '';
+        activeAudio = null;
+      }
       // Fall through to Web Speech API
     }
   }

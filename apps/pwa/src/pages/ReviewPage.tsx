@@ -11,6 +11,7 @@ import {
   db,
   readSyncMeta,
   recordReviewOffline,
+  saveUserSettingsOffline,
   seedStarterIeltsDeck,
   toggleSuspendCardOffline,
   undoReviewOffline,
@@ -70,6 +71,7 @@ export function ReviewPage() {
   const [lastUndo, setLastUndo] = useState<{ card: StudyCard; log: ReviewLog } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const shownAtRef = useRef<number>(0);
+  const actionInFlightRef = useRef<boolean>(false);
 
   // Periodically tick due-queue clock so 1m intraday learning cards resurface automatically
   useEffect(() => {
@@ -94,15 +96,11 @@ export function ReviewPage() {
     items: HydratedReviewCard[];
   }> => {
     const now = Date.now();
-    const rawActive = await db.cards
+    const filtered = await db.cards
       .where('[user_id+deleted_at+suspended+fsrs_due_at]')
       .between([userId, 0, 0, 0], [userId, 0, 0, Number.MAX_SAFE_INTEGER], true, true)
-      .limit(200)
+      .filter((c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation'))
       .toArray();
-
-    const filtered = rawActive.filter(
-      (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation'),
-    );
 
     // Hydrate only active + 5-card lookahead to keep mobile memory light
     const slice = filtered.slice(0, 6);
@@ -161,27 +159,46 @@ export function ReviewPage() {
 
   const handleRate = useCallback(
     async (rating: 1 | 2 | 3 | 4) => {
-      if (!activeItem) return;
-      const durationMs = shownAtRef.current > 0 ? Math.max(0, Date.now() - shownAtRef.current) : 0;
-      const res = await recordReviewOffline(activeItem.card, rating, {
-        durationMs,
-        typedAnswer,
-      });
-      setLastUndo({ card: res.card, log: res.reviewLog });
-      setSessionReviewed((c) => c + 1);
-      scheduleDebouncedSync(userId);
+      if (!activeItem || actionInFlightRef.current) return;
+      actionInFlightRef.current = true;
+      try {
+        const durationMs =
+          shownAtRef.current > 0 ? Math.max(0, Date.now() - shownAtRef.current) : 0;
+        const res = await recordReviewOffline(activeItem.card, rating, {
+          durationMs,
+          typedAnswer,
+        });
+        setLastUndo({ card: res.card, log: res.reviewLog });
+        setSessionReviewed((c) => c + 1);
+        scheduleDebouncedSync(userId);
+      } finally {
+        actionInFlightRef.current = false;
+      }
     },
     [activeItem, typedAnswer, userId],
   );
 
   const handleUndo = useCallback(async () => {
-    if (!lastUndo) return;
-    await undoReviewOffline(lastUndo.card, lastUndo.log);
-    setLastUndo(null);
-    setSessionReviewed((c) => Math.max(0, c - 1));
-    showToast('Review undone (exact FSRS state restored).');
-    scheduleDebouncedSync(userId);
+    if (!lastUndo || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    try {
+      await undoReviewOffline(lastUndo.card, lastUndo.log);
+      setLastUndo(null);
+      setSessionReviewed((c) => Math.max(0, c - 1));
+      showToast('Review undone (exact FSRS state restored).');
+      scheduleDebouncedSync(userId);
+    } finally {
+      actionInFlightRef.current = false;
+    }
   }, [lastUndo, showToast, userId]);
+
+  const handleToggleShowVietnamese = () => {
+    const nextShow = !showVietnamese;
+    toggleShowVietnamese();
+    void saveUserSettingsOffline(userId, { preferences: { showVietnamese: nextShow } }).then(() =>
+      scheduleDebouncedSync(userId),
+    );
+  };
 
   const handleSuspend = async () => {
     if (!activeItem) return;
@@ -269,7 +286,7 @@ export function ReviewPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={toggleShowVietnamese}
+            onClick={handleToggleShowVietnamese}
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
               showVietnamese
                 ? 'border-indigo-200 bg-indigo-50 text-oxford dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'

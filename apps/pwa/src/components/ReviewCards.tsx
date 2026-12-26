@@ -331,6 +331,7 @@ export function ReviewCardRenderer({
           <input
             ref={inputRef}
             type="text"
+            maxLength={200}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             disabled={revealed}

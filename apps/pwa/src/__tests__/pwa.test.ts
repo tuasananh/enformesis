@@ -1,6 +1,12 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { uuidv7, type SyncPullResponse, type VocabEntry } from '@enformesis/shared';
+import {
+  DEFAULT_FSRS_PARAMS,
+  uuidv7,
+  type SyncPullResponse,
+  type SyncPushResponse,
+  type VocabEntry,
+} from '@enformesis/shared';
 import {
   EnformesisDB,
   migrateGuestLocalRecords,
@@ -12,8 +18,10 @@ import {
   softDeleteVocabOffline,
   toggleSuspendCardOffline,
   undoReviewOffline,
+  updateVocabOffline,
 } from '../db/dexie';
-import { syncNow } from '../sync/syncEngine';
+import { useUiStore } from '../store/uiStore';
+import { runGuestToAccountMigration, syncNow } from '../sync/syncEngine';
 
 describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
   let testDb: EnformesisDB;
@@ -252,6 +260,180 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
     );
     expect(await testDb.vocab_entries.count()).toBe(2);
     expect((await readSyncMeta(uid, testDb)).lastSyncSeq).toBe(5);
+    fetchMock.mockRestore();
+  });
+
+  it('preserves in-flight coalesced sync_queue edits when an older mutation_id ACK returns', async () => {
+    const uid = 'user-inflight-race';
+    const now = Date.now();
+    const { cards } = await saveVocabOffline(uid, { term: 'feasible' }, testDb, now);
+    const classic = cards[0];
+    if (!classic) throw new Error('Expected classic card');
+
+    // Clear initial capture queue so only the suspend toggle is pending
+    await testDb.sync_queue.clear();
+    const suspended = await toggleSuspendCardOffline(classic, testDb, now + 100);
+
+    let resolvePush!: (r: Response) => void;
+    const pushPromise = new Promise<Response>((r) => {
+      resolvePush = r;
+    });
+
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => pushPromise)
+      .mockImplementationOnce(async (_url, init) => {
+        const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+        const body = JSON.parse(rawBody) as {
+          mutations: Array<{ mutation_id: string }>;
+        };
+        const pushResp: SyncPushResponse = {
+          schemaVersion: 1,
+          serverTime: now + 300,
+          headSeq: 2,
+          ackedMutationIds: body.mutations.map((m) => m.mutation_id),
+          idRemap: {},
+          conflicts: { vocab_entries: [], paraphrase_pairs: [], mistakes: [], cards: [] },
+        };
+        return new Response(JSON.stringify(pushResp), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      })
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            schemaVersion: 1,
+            serverTime: now + 400,
+            upToDate: true,
+            resetRequired: false,
+            headSeq: 2,
+            hasMore: false,
+            nextCursor: null,
+            settings: null,
+            planTier: 'free',
+            changes: {
+              mistakes: [],
+              vocab_entries: [],
+              paraphrase_pairs: [],
+              cards: [],
+              review_logs: [],
+            },
+          } satisfies SyncPullResponse),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+
+    const pendingBefore = await testDb.sync_queue.toArray();
+    const firstMutationId = pendingBefore[0]?.mutation_id ?? '';
+    const syncTask = syncNow(uid, testDb);
+
+    // Wait a tick for push fetch to start, then mutate the SAME card while push is in flight
+    await new Promise((r) => setTimeout(r, 15));
+    await toggleSuspendCardOffline(suspended, testDb, now + 200);
+
+    // Resolve first push ACK with the OLD mutation_id
+    resolvePush(
+      new Response(
+        JSON.stringify({
+          schemaVersion: 1,
+          serverTime: now + 250,
+          headSeq: 1,
+          ackedMutationIds: [firstMutationId],
+          idRemap: {},
+          conflicts: { vocab_entries: [], paraphrase_pairs: [], mistakes: [], cards: [] },
+        } satisfies SyncPushResponse),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    await syncTask;
+    // The loop should have sent a SECOND push for the newer rotated mutation_id, leaving queue empty!
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(await testDb.sync_queue.count()).toBe(0);
+    fetchMock.mockRestore();
+  });
+
+  it('keeps migrated guest data queued on /migrate-guest failure, hydrates pulled preferences, and guards duplicate edits', async () => {
+    const uid = 'user-mig-durable';
+    const now = Date.now();
+    const { entry } = await saveVocabOffline(
+      'guest',
+      { term: 'ubiquitous', context_sentence: 'Phones are ubiquitous today.' },
+      testDb,
+      now,
+    );
+    await saveVocabOffline('guest', { term: 'mitigate' }, testDb, now + 5);
+
+    // Clearing context sentence soft-deletes stale cloze card; colliding edit throws duplicate_vocab_entry
+    await updateVocabOffline(entry, { context_sentence: '' }, testDb, now + 10);
+    const activeCloze = await testDb.cards
+      .where('entry_id')
+      .equals(entry.id)
+      .filter((c) => c.deleted_at === 0 && c.card_type === 'cloze')
+      .count();
+    expect(activeCloze).toBe(0);
+
+    const updatedEntry = await testDb.vocab_entries.get(entry.id);
+    if (!updatedEntry) throw new Error('Expected updated entry');
+    await expect(
+      updateVocabOffline(updatedEntry, { term: 'mitigate' }, testDb, now + 20),
+    ).rejects.toThrow('duplicate_vocab_entry');
+
+    // Fail /api/sync/migrate-guest and /api/sync/push -> rows must remain in sync_queue under real userId
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('err', { status: 500 }))
+      .mockResolvedValueOnce(new Response('err', { status: 500 }));
+
+    await expect(runGuestToAccountMigration(uid, testDb)).rejects.toThrow('sync_push_500');
+    expect(await testDb.sync_queue.where('status').equals('pending').count()).toBeGreaterThan(0);
+
+    // Pulling remote settings hydrates useUiStore immediately
+    await testDb.sync_queue.clear();
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          schemaVersion: 1,
+          serverTime: now + 100,
+          upToDate: false,
+          resetRequired: false,
+          headSeq: 9,
+          hasMore: false,
+          nextCursor: null,
+          settings: {
+            timezone: 'Asia/Ho_Chi_Minh',
+            day_start: 4,
+            fsrs_params: DEFAULT_FSRS_PARAMS,
+            preferences: {
+              showVietnamese: false,
+              defaultAccent: 'us',
+              commuteQuietMode: true,
+              dailyNewCardLimit: 40,
+              theme: 'dark',
+            },
+            settings_updated_at: now + 100,
+          },
+          planTier: 'free',
+          changes: {
+            mistakes: [],
+            vocab_entries: [],
+            paraphrase_pairs: [],
+            cards: [],
+            review_logs: [],
+          },
+        } satisfies SyncPullResponse),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    await syncNow(uid, testDb);
+    expect(useUiStore.getState()).toMatchObject({
+      showVietnamese: false,
+      defaultAccent: 'us',
+      commuteQuietMode: true,
+      theme: 'dark',
+    });
     fetchMock.mockRestore();
   });
 });

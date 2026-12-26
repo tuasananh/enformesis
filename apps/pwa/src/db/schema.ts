@@ -102,7 +102,8 @@ export async function enqueueMutation(
   // Guest mode keeps sync_queue strictly empty until sign-in migration
   if (userId === 'guest') return;
 
-  // Coalesce pending mutable updates by [user_id+entity_type+entity_id] (never coalesce review_logs)
+  // Coalesce pending mutable updates by [user_id+entity_type+entity_id] (never coalesce review_logs).
+  // Rotate mutation_id on update so an in-flight push ACK for the old mutation_id never deletes newer edits!
   if (entityType !== 'review_log') {
     const existing = await database.sync_queue
       .where('[user_id+entity_type+entity_id]')
@@ -112,6 +113,7 @@ export async function enqueueMutation(
 
     if (existing?.seq !== undefined) {
       await database.sync_queue.update(existing.seq, {
+        mutation_id: uuidv7(now),
         payload,
         created_at: now,
       });

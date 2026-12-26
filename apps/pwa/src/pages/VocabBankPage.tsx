@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Pencil, Plus, Search, Sparkles, Trash2, Volume2, X } from 'lucide-react';
 import type { EnrichResponse, LookupResponse, VocabEntry } from '@enformesis/shared';
 import { db, saveVocabOffline, softDeleteVocabOffline, updateVocabOffline } from '../db/dexie';
+import { fetchWithRefresh } from '../lib/apiClient';
 import { playPronunciation } from '../lib/audio';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync } from '../sync/syncEngine';
@@ -90,9 +91,8 @@ export function VocabBankPage() {
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (secret?.value) headers['x-gemini-api-key'] = secret.value;
 
-      const res = await fetch('/api/lookup/enrich', {
+      const res = await fetchWithRefresh('/api/lookup/enrich', {
         method: 'POST',
-        credentials: 'include',
         headers,
         body: JSON.stringify({ term: term.trim(), context_sentence: contextSentence.trim() }),
       });
@@ -163,17 +163,25 @@ export function VocabBankPage() {
       .filter(Boolean);
 
     if (editingEntry) {
-      await updateVocabOffline(editingEntry, {
-        term,
-        pos,
-        ipa_uk: ipaUk,
-        ipa_us: ipaUs,
-        en_meaning: enMeaning,
-        vi_meaning: viMeaning,
-        context_sentence: contextSentence,
-        collocations,
-        tags,
-      });
+      try {
+        await updateVocabOffline(editingEntry, {
+          term,
+          pos,
+          ipa_uk: ipaUk,
+          ipa_us: ipaUs,
+          en_meaning: enMeaning,
+          vi_meaning: viMeaning,
+          context_sentence: contextSentence,
+          collocations,
+          tags,
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'duplicate_vocab_entry') {
+          showToast('Another active entry already has that exact word and context sentence.');
+          return;
+        }
+        throw err;
+      }
       setShowAdd(false);
       setEditingEntry(null);
       showToast(`Updated "${term.trim()}".`);

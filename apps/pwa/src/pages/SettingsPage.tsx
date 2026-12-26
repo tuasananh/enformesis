@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, KeyRound, Link2, LogIn, LogOut, ShieldCheck } from 'lucide-react';
 import { db, purgeUserLocalData, readSyncMeta, saveUserSettingsOffline } from '../db/dexie';
+import { fetchWithRefresh } from '../lib/apiClient';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync } from '../sync/syncEngine';
 
@@ -22,8 +23,7 @@ export function SettingsPage() {
     });
   }, []);
 
-  const handleSaveFsrs = async (nextRetention: number) => {
-    setDraftRetention(nextRetention);
+  const commitFsrsRetention = async (nextRetention: number) => {
     await saveUserSettingsOffline(userId, {
       fsrsParams: { request_retention: nextRetention },
     });
@@ -88,11 +88,13 @@ export function SettingsPage() {
   const handleLogout = async () => {
     if (!user) return;
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      await fetchWithRefresh('/api/auth/logout', { method: 'POST' });
     } catch {
       // Proceed with local sign-out
     }
     await purgeUserLocalData(user.id);
+    await db.local_device_secrets.delete('byok_gemini_key');
+    setByokKey('');
     setUser(null);
     showToast('Signed out and cleared local account data.');
   };
@@ -168,7 +170,14 @@ export function SettingsPage() {
             max={0.96}
             step={0.01}
             value={retention}
-            onChange={(e) => void handleSaveFsrs(Number(e.target.value))}
+            onChange={(e) => setDraftRetention(Number(e.target.value))}
+            onPointerUp={(e) => void commitFsrsRetention(Number(e.currentTarget.value))}
+            onKeyUp={(e) => void commitFsrsRetention(Number(e.currentTarget.value))}
+            onBlur={(e) => {
+              if (draftRetention !== null) {
+                void commitFsrsRetention(Number(e.currentTarget.value));
+              }
+            }}
             className="w-full accent-oxford"
           />
           <p className="text-[11px] text-stone-400">

@@ -36,19 +36,43 @@ interface CreateVocabInput {
   source_mistake_id?: string | null;
 }
 
+function sanitizeStringList(
+  items: readonly string[] | undefined,
+  maxItemLen: number,
+  maxCount: number,
+  maxJsonLen: number,
+): string[] {
+  if (!items || items.length === 0) return [];
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    const clean = raw.trim().slice(0, maxItemLen);
+    if (!clean || seen.has(clean)) continue;
+    if (deduped.length >= maxCount) break;
+    const candidate = [...deduped, clean];
+    if (JSON.stringify(candidate).length > maxJsonLen) break;
+    seen.add(clean);
+    deduped.push(clean);
+  }
+  return deduped;
+}
+
 export async function saveVocabOffline(
   userId: string,
   input: CreateVocabInput,
   database: EnformesisDB = db,
   now: number = Date.now(),
 ): Promise<{ entry: VocabEntry; cards: StudyCard[]; deduplicated?: boolean }> {
-  const term = input.term.trim();
+  const term = input.term.trim().slice(0, 120);
   const normalizedKey = normalizeTermKey(term);
-  const senseKey = input.sense_key || 'default';
+  const senseKey = (input.sense_key || 'default').slice(0, 64);
   const contextSentence = (input.context_sentence ?? '').trim().slice(0, 600);
   const contextHash = computeContextHash(contextSentence);
   const surface = extractClozeSurfaceForm(contextSentence, term, input.lemma);
   const slug = encodeURIComponent(term.toLowerCase());
+  const cleanCollocations = sanitizeStringList(input.collocations, 160, 20, 2048);
+  const cleanTags = sanitizeStringList(input.tags, 40, 20, 1024);
+  const cleanAccepted = sanitizeStringList(input.accepted_answers, 120, 20, 1024);
 
   // Local semantic deduplication matching D1's uq_vocab_dedup partial unique index
   const candidates = await database.vocab_entries
@@ -63,12 +87,15 @@ export async function saveVocabOffline(
       ...duplicate,
       en_meaning: duplicate.en_meaning || (input.en_meaning ?? '').slice(0, 1000),
       vi_meaning: duplicate.vi_meaning || (input.vi_meaning ?? '').slice(0, 1000),
-      ipa_uk: duplicate.ipa_uk || (input.ipa_uk ?? ''),
-      ipa_us: duplicate.ipa_us || (input.ipa_us ?? ''),
-      collocations: Array.from(
-        new Set([...duplicate.collocations, ...(input.collocations ?? [])]),
-      ).slice(0, 20),
-      tags: Array.from(new Set([...duplicate.tags, ...(input.tags ?? [])])).slice(0, 20),
+      ipa_uk: duplicate.ipa_uk || (input.ipa_uk ?? '').slice(0, 120),
+      ipa_us: duplicate.ipa_us || (input.ipa_us ?? '').slice(0, 120),
+      collocations: sanitizeStringList(
+        [...duplicate.collocations, ...cleanCollocations],
+        160,
+        20,
+        2048,
+      ),
+      tags: sanitizeStringList([...duplicate.tags, ...cleanTags], 40, 20, 1024),
       client_updated_at: now,
     };
     await database.transaction('rw', database.vocab_entries, database.sync_queue, async () => {
@@ -89,26 +116,26 @@ export async function saveVocabOffline(
     source_mistake_id: input.source_mistake_id ?? null,
     term,
     normalized_key: normalizedKey,
-    lemma: input.lemma ?? null,
-    pos: input.pos ?? null,
+    lemma: input.lemma ? input.lemma.slice(0, 120) : null,
+    pos: input.pos ? input.pos.slice(0, 32) : null,
     sense_key: senseKey,
     context_hash: contextHash,
-    ipa_uk: input.ipa_uk ?? '',
-    ipa_us: input.ipa_us ?? '',
+    ipa_uk: (input.ipa_uk ?? '').slice(0, 120),
+    ipa_us: (input.ipa_us ?? '').slice(0, 120),
     audio_uk_ref: input.audio_uk_ref ?? `dict:v1:en-gb:${slug}`,
     audio_us_ref: input.audio_us_ref ?? `dict:v1:en-us:${slug}`,
     en_meaning: (input.en_meaning ?? '').slice(0, 1000),
     vi_meaning: (input.vi_meaning ?? '').slice(0, 1000),
-    accepted_answers: input.accepted_answers ?? [],
+    accepted_answers: cleanAccepted,
     context_sentence: contextSentence,
     cloze_surface_form: surface,
-    source_site: input.source_site ?? 'pwa',
-    source_title: input.source_title ?? '',
+    source_site: (input.source_site ?? 'pwa').slice(0, 64),
+    source_title: (input.source_title ?? '').slice(0, 250),
     source_canonical_id: normalizeCanonicalSourceId(input.source_url),
     source_url: input.source_url ?? null,
     media_timestamp_sec: input.media_timestamp_sec ?? null,
-    collocations: input.collocations ?? [],
-    tags: input.tags ?? [],
+    collocations: cleanCollocations,
+    tags: cleanTags,
     source_pack_id: null,
     source_pack_item_id: null,
     deleted_at: 0,
@@ -142,27 +169,46 @@ export async function updateVocabOffline(
   database: EnformesisDB = db,
   now: number = Date.now(),
 ): Promise<VocabEntry> {
-  const term = (patch.term ?? existing.term).trim();
+  const term = (patch.term ?? existing.term).trim().slice(0, 120);
+  const normalizedKey = normalizeTermKey(term);
   const contextSentence = (patch.context_sentence ?? existing.context_sentence)
     .trim()
     .slice(0, 600);
+  const contextHash = computeContextHash(contextSentence);
   const surface = extractClozeSurfaceForm(contextSentence, term, patch.lemma ?? existing.lemma);
+
+  // Guard local uq_vocab_dedup invariant before updating so sync_push never hits UNIQUE collision
+  const sameKey = await database.vocab_entries
+    .where('[user_id+deleted_at+normalized_key]')
+    .equals([existing.user_id, 0, normalizedKey])
+    .toArray();
+  const collision = sameKey.find(
+    (c) =>
+      c.id !== existing.id && c.sense_key === existing.sense_key && c.context_hash === contextHash,
+  );
+  if (collision) {
+    throw new Error('duplicate_vocab_entry');
+  }
+
   const updated: VocabEntry = {
     ...existing,
     term,
-    normalized_key: normalizeTermKey(term),
-    pos: patch.pos !== undefined ? patch.pos : existing.pos,
-    ipa_uk: patch.ipa_uk !== undefined ? patch.ipa_uk : existing.ipa_uk,
-    ipa_us: patch.ipa_us !== undefined ? patch.ipa_us : existing.ipa_us,
+    normalized_key: normalizedKey,
+    pos: patch.pos !== undefined ? (patch.pos ? patch.pos.slice(0, 32) : null) : existing.pos,
+    ipa_uk: patch.ipa_uk !== undefined ? patch.ipa_uk.slice(0, 120) : existing.ipa_uk,
+    ipa_us: patch.ipa_us !== undefined ? patch.ipa_us.slice(0, 120) : existing.ipa_us,
     en_meaning:
       patch.en_meaning !== undefined ? patch.en_meaning.slice(0, 1000) : existing.en_meaning,
     vi_meaning:
       patch.vi_meaning !== undefined ? patch.vi_meaning.slice(0, 1000) : existing.vi_meaning,
     context_sentence: contextSentence,
-    context_hash: computeContextHash(contextSentence),
+    context_hash: contextHash,
     cloze_surface_form: surface,
-    collocations: patch.collocations ?? existing.collocations,
-    tags: patch.tags ?? existing.tags,
+    collocations:
+      patch.collocations !== undefined
+        ? sanitizeStringList(patch.collocations, 160, 20, 2048)
+        : existing.collocations,
+    tags: patch.tags !== undefined ? sanitizeStringList(patch.tags, 40, 20, 1024) : existing.tags,
     client_updated_at: now,
   };
 
@@ -175,13 +221,14 @@ export async function updateVocabOffline(
       await database.vocab_entries.put(updated);
       await enqueueMutation(database, existing.user_id, 'vocab_entry', updated.id, updated, now);
 
-      // If user added a context sentence later, automatically create a Cloze card if missing!
+      const existingCloze = await database.cards
+        .where('entry_id')
+        .equals(updated.id)
+        .filter((c) => c.deleted_at === 0 && c.card_type === 'cloze')
+        .first();
+
       if (surface && contextSentence) {
-        const existingCloze = await database.cards
-          .where('entry_id')
-          .equals(updated.id)
-          .filter((c) => c.deleted_at === 0 && c.card_type === 'cloze')
-          .first();
+        // If user added a context sentence later, automatically create a Cloze card if missing
         if (!existingCloze) {
           const clozeCard = generateCardsForVocab(updated, now).find(
             (c) => c.card_type === 'cloze',
@@ -191,6 +238,22 @@ export async function updateVocabOffline(
             await enqueueMutation(database, existing.user_id, 'card', clozeCard.id, clozeCard, now);
           }
         }
+      } else if (existingCloze) {
+        // If user cleared the context sentence, soft-delete the stale Cloze card
+        const deletedCloze: StudyCard = {
+          ...existingCloze,
+          deleted_at: now,
+          client_updated_at: now,
+        };
+        await database.cards.put(deletedCloze);
+        await enqueueMutation(
+          database,
+          existing.user_id,
+          'card',
+          deletedCloze.id,
+          deletedCloze,
+          now,
+        );
       }
     },
   );
@@ -244,12 +307,12 @@ export async function saveParaphraseOffline(
     pair_hash: pairHash,
     passage_context: (input.passage_context ?? '').trim().slice(0, 600),
     question_context: (input.question_context ?? '').trim().slice(0, 600),
-    source_site: input.source_site ?? 'pwa',
-    source_title: input.source_title ?? '',
+    source_site: (input.source_site ?? 'pwa').slice(0, 64),
+    source_title: (input.source_title ?? '').slice(0, 250),
     source_canonical_id: canonicalSource,
     source_url: input.source_url ?? null,
-    note: input.note ?? null,
-    tags: input.tags ?? [],
+    note: input.note ? input.note.slice(0, 1000) : null,
+    tags: sanitizeStringList(input.tags, 40, 20, 1024),
     source_pack_id: null,
     source_pack_item_id: null,
     deleted_at: 0,
@@ -296,6 +359,10 @@ export async function saveMistakeOffline(
     ...input,
     id: uuidv7(now),
     user_id: userId,
+    accepted_answers: sanitizeStringList(input.accepted_answers, 120, 20, 1024),
+    tags: sanitizeStringList(input.tags, 40, 20, 1024),
+    source_site: input.source_site.slice(0, 64),
+    source_title: input.source_title.slice(0, 250),
     source_canonical_id: normalizeCanonicalSourceId(input.source_url),
     resolved_at: 0,
     deleted_at: 0,

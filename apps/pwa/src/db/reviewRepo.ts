@@ -150,6 +150,7 @@ export async function toggleSuspendCardOffline(
 export async function migrateGuestLocalRecords(
   realUserId: string,
   database: EnformesisDB = db,
+  now: number = Date.now(),
 ): Promise<{
   mistakes: MistakeEntry[];
   vocab_entries: VocabEntry[];
@@ -165,6 +166,7 @@ export async function migrateGuestLocalRecords(
       database.paraphrase_pairs,
       database.cards,
       database.review_logs,
+      database.sync_queue,
       database.sync_meta,
     ],
     async () => {
@@ -201,8 +203,60 @@ export async function migrateGuestLocalRecords(
       if (rCards.length) await database.cards.bulkPut(rCards);
       if (rLogs.length) await database.review_logs.bulkPut(rLogs);
 
+      // Enqueue migrated guest rows into sync_queue transactionally so a failed
+      // /api/sync/migrate-guest call can never strand local data unsynced.
+      for (const m of rMistakes) {
+        await enqueueMutation(database, realUserId, 'mistake', m.id, m, now);
+      }
+      for (const v of rVocab) {
+        await enqueueMutation(database, realUserId, 'vocab_entry', v.id, v, now);
+      }
+      for (const p of rPairs) {
+        await enqueueMutation(database, realUserId, 'paraphrase_pair', p.id, p, now);
+      }
+      for (const c of rCards) {
+        await enqueueMutation(database, realUserId, 'card', c.id, c, now);
+      }
+      for (const l of rLogs) {
+        await enqueueMutation(database, realUserId, 'review_log', l.id, l, now);
+      }
+
+      const guestMeta = await database.sync_meta.get('guest');
       const meta = await getOrCreateSyncMeta(realUserId, database);
-      await database.sync_meta.put({ ...meta, lastSyncSeq: 0 });
+      const shouldCarryGuestSettings =
+        guestMeta !== undefined && guestMeta.settingsUpdatedAt > meta.settingsUpdatedAt;
+      const nextMeta = shouldCarryGuestSettings
+        ? {
+            ...meta,
+            timezone: guestMeta.timezone,
+            dayStart: guestMeta.dayStart,
+            fsrsParams: guestMeta.fsrsParams,
+            preferences: guestMeta.preferences,
+            settingsUpdatedAt: guestMeta.settingsUpdatedAt,
+            lastSyncSeq: 0,
+          }
+        : { ...meta, lastSyncSeq: 0 };
+
+      await database.sync_meta.put(nextMeta);
+      if (shouldCarryGuestSettings) {
+        await enqueueMutation(
+          database,
+          realUserId,
+          'settings',
+          realUserId,
+          {
+            timezone: nextMeta.timezone,
+            day_start: nextMeta.dayStart,
+            fsrs_params: nextMeta.fsrsParams,
+            preferences: nextMeta.preferences,
+            settings_updated_at: nextMeta.settingsUpdatedAt,
+          },
+          now,
+        );
+      }
+      if (guestMeta) {
+        await database.sync_meta.delete('guest');
+      }
 
       return {
         mistakes: rMistakes,
