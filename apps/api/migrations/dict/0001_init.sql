@@ -7,10 +7,7 @@ CREATE TABLE IF NOT EXISTS en_vi_dict (
   updated_at INTEGER NOT NULL
 ) WITHOUT ROWID;
 
-CREATE TABLE IF NOT EXISTS lemma_inflections (
-  inflection TEXT PRIMARY KEY,
-  lemma TEXT NOT NULL
-) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS lemma_inflections (inflection TEXT PRIMARY KEY, lemma TEXT NOT NULL) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS word_cache (
   cache_key TEXT PRIMARY KEY,

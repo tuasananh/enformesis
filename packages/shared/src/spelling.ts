@@ -96,7 +96,10 @@ function toAlternateUkUs(normalized: string): string {
     .join(' ');
 }
 
-function computeCharDiff(typed: string, expected: string): { distance: number; diffs: DiffSegment[] } {
+function computeCharDiff(
+  typed: string,
+  expected: string,
+): { distance: number; diffs: DiffSegment[] } {
   const m = typed.length;
   const n = expected.length;
   const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
@@ -107,11 +110,7 @@ function computeCharDiff(typed: string, expected: string): { distance: number; d
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
       const cost = typed[i - 1] === expected[j - 1] ? 0 : 1;
-      dp[i]![j] = Math.min(
-        dp[i - 1]![j]! + 1,
-        dp[i]![j - 1]! + 1,
-        dp[i - 1]![j - 1]! + cost
-      );
+      dp[i]![j] = Math.min(dp[i - 1]![j]! + 1, dp[i]![j - 1]! + 1, dp[i - 1]![j - 1]! + cost);
     }
   }
 
@@ -160,7 +159,7 @@ function computeCharDiff(typed: string, expected: string): { distance: number; d
 export function gradeIeltsSpelling(
   typed: string,
   target: string,
-  acceptedAnswers: readonly string[] = []
+  acceptedAnswers: readonly string[] = [],
 ): SpellingGradeResult {
   const normTyped = normalizeSpelling(typed);
   const normTarget = normalizeSpelling(target);

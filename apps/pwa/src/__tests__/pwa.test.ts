@@ -29,7 +29,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
         context_sentence: 'Smartphones have become ubiquitous in modern classrooms.',
       },
       testDb,
-      now
+      now,
     );
 
     expect(entry.deleted_at).toBe(0);
@@ -52,7 +52,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
       uid,
       { term: 'alleviate', en_meaning: 'make less severe' },
       testDb,
-      now
+      now,
     );
 
     const classic = cards[0]!;
@@ -82,7 +82,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
       'guest',
       { passage_phrase: 'cost-effective', question_phrase: 'economically viable' },
       testDb,
-      now + 10
+      now + 10,
     );
 
     const migrated = await migrateGuestLocalRecords('real-user-99', testDb);

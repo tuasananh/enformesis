@@ -1,17 +1,17 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-paper: #FAF9F5;
-  --color-card: #FFFFFF;
-  --color-ink: #1C1917;
-  --color-stone-muted: #6B6860;
-  --color-oxford: #3730A3;
-  --color-oxford-soft: #EEF2FF;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-serif: "Newsreader", Georgia, Cambria, serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-paper: #faf9f5;
+  --color-card: #ffffff;
+  --color-ink: #1c1917;
+  --color-stone-muted: #6b6860;
+  --color-oxford: #3730a3;
+  --color-oxford-soft: #eef2ff;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: 'Newsreader', Georgia, Cambria, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {

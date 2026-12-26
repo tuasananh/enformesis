@@ -135,14 +135,21 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     userRaw
       .prepare(
         `INSERT INTO users (id, google_sub, email, email_verified, display_name, fsrs_params_json, preferences_json, created_at)
-         VALUES (?, ?, ?, 1, ?, ?, '{}', ?)`
+         VALUES (?, ?, ?, 1, ?, ?, '{}', ?)`,
       )
-      .run(userId, `sub-${userId}`, 'sister@example.com', 'Sister', JSON.stringify(DEFAULT_FSRS_PARAMS), now);
+      .run(
+        userId,
+        `sub-${userId}`,
+        'sister@example.com',
+        'Sister',
+        JSON.stringify(DEFAULT_FSRS_PARAMS),
+        now,
+      );
 
     accessToken = await signAccessJwt(
       { typ: 'pwa_access', sub: userId, sid, tv: 1 },
       JWT_SECRET,
-      900
+      900,
     );
   });
 
@@ -188,7 +195,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     const startRes = await app.request(
       '/api/auth/pair/start',
       { method: 'POST', headers: { authorization: `Bearer ${accessToken}` } },
-      env
+      env,
     );
     expect(startRes.status).toBe(200);
     const { pair_code } = (await startRes.json()) as { pair_code: string };
@@ -201,7 +208,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ pair_code, device_label: 'Chrome Desktop' }),
       },
-      env
+      env,
     );
     expect(ex1.status).toBe(200);
     const tokens1 = (await ex1.json()) as { access_token: string; refresh_token: string };
@@ -215,7 +222,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ pair_code }),
       },
-      env
+      env,
     );
     expect(ex2.status).toBe(401);
 
@@ -227,7 +234,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ refresh_token: tokens1.refresh_token }),
       },
-      env
+      env,
     );
     expect(ref1.status).toBe(200);
     const tokens2 = (await ref1.json()) as { refresh_token: string };
@@ -240,7 +247,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ refresh_token: tokens1.refresh_token }),
       },
-      env
+      env,
     );
     expect(replayRes.status).toBe(401);
 
@@ -252,7 +259,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ refresh_token: tokens2.refresh_token }),
       },
-      env
+      env,
     );
     expect(refAfterRevoke.status).toBe(401);
   });
@@ -305,7 +312,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
         },
         body: JSON.stringify({ kind: 'vocab', entry, cards }),
       },
-      env
+      env,
     );
     expect(cap1.status).toBe(201);
     const cap1Json = (await cap1.json()) as { headSeq: number };
@@ -315,7 +322,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     const pull1 = await app.request(
       '/api/sync/pull?since_seq=0',
       { headers: { authorization: `Bearer ${accessToken}` } },
-      env
+      env,
     );
     expect(pull1.status).toBe(200);
     const pull1Json = (await pull1.json()) as {
@@ -331,7 +338,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     const pullIdle = await app.request(
       `/api/sync/pull?since_seq=${pull1Json.headSeq}`,
       { headers: { authorization: `Bearer ${accessToken}` } },
-      env
+      env,
     );
     const pullIdleJson = (await pullIdle.json()) as { upToDate: boolean };
     expect(pullIdleJson.upToDate).toBe(true);
@@ -355,7 +362,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
           ],
         }),
       },
-      env
+      env,
     );
     expect(pushRev.status).toBe(200);
 
@@ -379,7 +386,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
           mutations: [{ mutation_id: 'm3', entity_type: 'card', payload: staleSuspend }],
         }),
       },
-      env
+      env,
     );
     const pushSuspendJson = (await pushSuspend.json()) as {
       conflicts: { cards: Array<{ suspended: number; fsrs_reps: number }> };
@@ -402,10 +409,12 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
           mutations: [{ mutation_id: 'm4', entity_type: 'review_log', payload: undone.revokedLog }],
         }),
       },
-      env
+      env,
     );
     const pushUndoJson = (await pushUndo.json()) as {
-      conflicts: { cards: Array<{ fsrs_state: number; fsrs_reps: number; fsrs_last_review_at: number | null }> };
+      conflicts: {
+        cards: Array<{ fsrs_state: number; fsrs_reps: number; fsrs_last_review_at: number | null }>;
+      };
     };
     expect(pushUndoJson.conflicts.cards[0]?.fsrs_state).toBe(0);
     expect(pushUndoJson.conflicts.cards[0]?.fsrs_reps).toBe(0);
@@ -431,11 +440,13 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
           ],
         }),
       },
-      env
+      env,
     );
     expect(pushDelete.status).toBe(200);
     const remainingActiveCards = userRaw
-      .prepare('SELECT COUNT(*) as cnt FROM cards WHERE user_id = ? AND entry_id = ? AND deleted_at = 0')
+      .prepare(
+        'SELECT COUNT(*) as cnt FROM cards WHERE user_id = ? AND entry_id = ? AND deleted_at = 0',
+      )
       .get(userId, entry.id) as { cnt: number };
     expect(remainingActiveCards.cnt).toBe(0);
   });
@@ -484,7 +495,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
         headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ kind: 'vocab', entry: serverEntry, cards: serverCards }),
       },
-      env
+      env,
     );
 
     // Guest has the same word under a different UUID
@@ -502,7 +513,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
           cards: guestCards,
         }),
       },
-      env
+      env,
     );
     expect(migRes.status).toBe(200);
     const migJson = (await migRes.json()) as { idRemap: Record<string, string> };

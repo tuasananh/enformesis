@@ -1,0 +1,14 @@
+{
+  "singleQuote": true,
+  "printWidth": 100,
+  "plugins": ["prettier-plugin-toml", "prettier-plugin-sql", "prettier-plugin-tailwindcss"],
+  "tailwindStylesheet": "./apps/pwa/src/index.css",
+  "overrides": [
+    {
+      "files": "apps/api/migrations/**/*.sql",
+      "options": {
+        "language": "sqlite"
+      }
+    }
+  ]
+}

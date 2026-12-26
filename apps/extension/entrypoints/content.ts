@@ -127,7 +127,10 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   const top = payload.rect.bottom + window.scrollY + 8;
   const left = Math.max(
     window.scrollX + 8,
-    Math.min(payload.rect.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - 348)
+    Math.min(
+      payload.rect.left + window.scrollX,
+      window.scrollX + document.documentElement.clientWidth - 348,
+    ),
   );
   host.style.top = `${top}px`;
   host.style.left = `${left}px`;

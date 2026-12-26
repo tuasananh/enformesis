@@ -54,7 +54,7 @@ export function extractSurroundingSentence(
   fullText: string,
   selectionStart: number,
   selectionEnd: number,
-  maxLength: number = 600
+  maxLength: number = 600,
 ): string {
   if (!fullText.trim()) return '';
 

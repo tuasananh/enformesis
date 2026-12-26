@@ -1,32 +1,32 @@
-name = "enformesis-api"
-main = "src/index.ts"
-compatibility_date = "2025-05-01"
-compatibility_flags = ["nodejs_compat"]
+name = 'enformesis-api'
+main = 'src/index.ts'
+compatibility_date = '2025-05-01'
+compatibility_flags = ['nodejs_compat']
 
 # Serves the built Vite PWA and Hono /api/* on the SAME registrable origin
 # so SameSite=Lax HttpOnly auth cookies work reliably under iOS Safari ITP.
 [assets]
-directory = "../pwa/dist"
-binding = "ASSETS"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+directory = '../pwa/dist'
+binding = 'ASSETS'
+not_found_handling = 'single-page-application'
+run_worker_first = ['/api/*']
 
 # Dual D1 free-tier split (500 MB per database; 2 of 10 free DBs)
 [[d1_databases]]
-binding = "USER_DB"
-database_name = "enformesis-user-db"
-database_id = "00000000-0000-0000-0000-000000000001"
-migrations_dir = "migrations/user"
+binding = 'USER_DB'
+database_name = 'enformesis-user-db'
+database_id = '00000000-0000-0000-0000-000000000001'
+migrations_dir = 'migrations/user'
 
 [[d1_databases]]
-binding = "DICT_DB"
-database_name = "enformesis-dict-db"
-database_id = "00000000-0000-0000-0000-000000000002"
-migrations_dir = "migrations/dict"
+binding = 'DICT_DB'
+database_name = 'enformesis-dict-db'
+database_id = '00000000-0000-0000-0000-000000000002'
+migrations_dir = 'migrations/dict'
 
 [vars]
-PWA_ORIGIN = "http://localhost:5173"
-API_ORIGIN = "http://localhost:8787"
-DAILY_GEMINI_GLOBAL_CAP = "400"
-DAILY_GEMINI_USER_CAP = "20"
-ALLOWED_EXTENSION_IDS = ""
+PWA_ORIGIN = 'http://localhost:5173'
+API_ORIGIN = 'http://localhost:8787'
+DAILY_GEMINI_GLOBAL_CAP = '400'
+DAILY_GEMINI_USER_CAP = '20'
+ALLOWED_EXTENSION_IDS = ''

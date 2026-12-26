@@ -83,7 +83,7 @@ export function toTsFsrsCard(card: StudyCard): TsFsrsCard {
 export function computeStudyDay(
   utcMs: number,
   timezone: string = 'Asia/Ho_Chi_Minh',
-  dayStart: number = 4
+  dayStart: number = 4,
 ): { studyDay: string; tzOffsetMin: number } {
   const safeDate = new Date(utcMs);
   let tzOffsetMin = 0;
@@ -144,7 +144,7 @@ export function scheduleCardReview(
   card: StudyCard,
   rating: 1 | 2 | 3 | 4,
   nowMs: number = Date.now(),
-  opts: ScheduleReviewOptions = {}
+  opts: ScheduleReviewOptions = {},
 ): ScheduleReviewResult {
   const params = opts.params ?? DEFAULT_FSRS_PARAMS;
   const scheduler = fsrs(buildTsFsrsParameters(params));
@@ -154,7 +154,7 @@ export function scheduleCardReview(
 
   // Deterministic fuzz seeded by (card.id, nowMs) so client and server conflict replay converge identically
   const record = withSeededRandom(`${card.id}:${nowMs}:${rating}`, () =>
-    scheduler.next(tsCard, nowDate, grade)
+    scheduler.next(tsCard, nowDate, grade),
   );
 
   const next = record.card;
@@ -163,19 +163,17 @@ export function scheduleCardReview(
   const { studyDay, tzOffsetMin } = computeStudyDay(
     nowMs,
     opts.timezone ?? 'Asia/Ho_Chi_Minh',
-    opts.dayStart ?? 4
+    opts.dayStart ?? 4,
   );
 
   // Clamp elapsed_days >= 0 in case a device clock moved backward between reviews
   const clampedElapsed = Math.max(0, Number.isFinite(next.elapsed_days) ? next.elapsed_days : 0);
   const clampedScheduled = Math.max(
     0,
-    Number.isFinite(next.scheduled_days) ? next.scheduled_days : 0
+    Number.isFinite(next.scheduled_days) ? next.scheduled_days : 0,
   );
   const nextLastReviewAt =
-    next.state === State.New
-      ? null
-      : (next.last_review ? next.last_review.getTime() : nowMs);
+    next.state === State.New ? null : next.last_review ? next.last_review.getTime() : nowMs;
 
   const updatedCard: StudyCard = {
     ...card,
@@ -229,7 +227,7 @@ export function scheduleCardReview(
 export function undoCardReview(
   card: StudyCard,
   log: ReviewLog,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
 ): { card: StudyCard; revokedLog: ReviewLog } {
   const isNew = log.prev_state === State.New;
   const restoredCard: StudyCard = {
@@ -267,7 +265,7 @@ export function undoCardReview(
 export function forgetCard(
   card: StudyCard,
   nowMs: number = Date.now(),
-  resetCount: boolean = true
+  resetCount: boolean = true,
 ): StudyCard {
   return {
     ...card,
@@ -295,12 +293,14 @@ export function replayCardReviews(
   card: StudyCard,
   logs: readonly ReviewLog[],
   params: FsrsParams = DEFAULT_FSRS_PARAMS,
-  initialDueAt?: number
+  initialDueAt?: number,
 ): StudyCard {
   const activeLogs = logs
     .filter((l) => l.revoked_at === 0)
     .slice()
-    .sort((a, b) => (a.reviewed_at !== b.reviewed_at ? a.reviewed_at - b.reviewed_at : a.id.localeCompare(b.id)));
+    .sort((a, b) =>
+      a.reviewed_at !== b.reviewed_at ? a.reviewed_at - b.reviewed_at : a.id.localeCompare(b.id),
+    );
 
   const startDue = initialDueAt ?? activeLogs[0]?.prev_due_at ?? card.fsrs_due_at;
   let current: StudyCard = {
@@ -346,7 +346,7 @@ export function formatIntervalLabel(dueMs: number, nowMs: number): string {
 export function previewNextIntervals(
   card: StudyCard,
   nowMs: number = Date.now(),
-  params: FsrsParams = DEFAULT_FSRS_PARAMS
+  params: FsrsParams = DEFAULT_FSRS_PARAMS,
 ): Record<1 | 2 | 3 | 4, string> {
   const scheduler = fsrs(buildTsFsrsParameters(params));
   const tsCard = toTsFsrsCard(card);
@@ -354,7 +354,7 @@ export function previewNextIntervals(
   const out = {} as Record<1 | 2 | 3 | 4, string>;
   for (const rating of [1, 2, 3, 4] as const) {
     const next = withSeededRandom(`${card.id}:${nowMs}:${rating}`, () =>
-      scheduler.next(tsCard, nowDate, rating as Grade)
+      scheduler.next(tsCard, nowDate, rating as Grade),
     );
     out[rating] = formatIntervalLabel(next.card.due.getTime(), nowMs);
   }

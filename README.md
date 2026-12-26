@@ -26,12 +26,15 @@ pnpm dev:ext   # builds unpacked MV3 extension in apps/extension/.output/chrome-
 ```
 
 ### Sideloading the Chrome Extension
+
 1. Run `pnpm --filter @enformesis/extension build` (or `pnpm dev:ext`).
 2. Open `chrome://extensions` → enable **Developer mode** → click **Load unpacked**.
 3. Select `apps/extension/.output/chrome-mv3`.
 
 ### Optional Cloud Credentials (for Multi-Device Sync & Tier-2 AI)
+
 Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill in:
+
 - `JWT_SECRET` (any 32+ char random string for local dev)
 - `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (Google Cloud OAuth 2.0 Web Client)
 - `GEMINI_API_KEY` (Google AI Studio Free Tier key — officially available in Vietnam, no credit card required)

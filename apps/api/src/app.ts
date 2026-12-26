@@ -39,9 +39,7 @@ export function createApp() {
     return middleware(c, next);
   });
 
-  app.get('/api/health', (c) =>
-    c.json({ ok: true, service: 'enformesis-api', ts: Date.now() })
-  );
+  app.get('/api/health', (c) => c.json({ ok: true, service: 'enformesis-api', ts: Date.now() }));
 
   app.route('/api/auth', authRoutes);
   app.route('/api/lookup', lookupRoutes);

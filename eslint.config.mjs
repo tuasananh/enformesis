@@ -86,5 +86,5 @@ export default tseslint.config(
       parser: tseslint.parser,
     },
     extends: [reactHooks.configs.flat['recommended-latest']],
-  }
+  },
 );

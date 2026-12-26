@@ -6,5 +6,5 @@ import './popup.css';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PopupApp />
-  </StrictMode>
+  </StrictMode>,
 );

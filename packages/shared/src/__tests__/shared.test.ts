@@ -42,11 +42,11 @@ describe('UUIDv7 and normalization helpers', () => {
 
   it('normalizes Study4 and YouTube URLs to canonical source IDs', () => {
     expect(
-      normalizeCanonicalSourceId('https://study4.com/tests/1234/cambridge-18/results/99812/')
+      normalizeCanonicalSourceId('https://study4.com/tests/1234/cambridge-18/results/99812/'),
     ).toBe('study4:test:1234');
-    expect(
-      normalizeCanonicalSourceId('https://www.youtube.com/watch?v=abc123XYZ&t=120s')
-    ).toBe('yt:abc123XYZ');
+    expect(normalizeCanonicalSourceId('https://www.youtube.com/watch?v=abc123XYZ&t=120s')).toBe(
+      'yt:abc123XYZ',
+    );
     expect(normalizeCanonicalSourceId('javascript:alert(1)')).toBe('');
   });
 });
@@ -118,7 +118,12 @@ describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay',
     const r2 = scheduleCardReview(r1.card, 3, r1.card.fsrs_due_at + 60_000, {
       params: DEFAULT_FSRS_PARAMS,
     });
-    const replayed = replayCardReviews(classic!, [r2.reviewLog, r1.reviewLog], DEFAULT_FSRS_PARAMS, now);
+    const replayed = replayCardReviews(
+      classic!,
+      [r2.reviewLog, r1.reviewLog],
+      DEFAULT_FSRS_PARAMS,
+      now,
+    );
     expect(replayed.fsrs_due_at).toBe(r2.card.fsrs_due_at);
     expect(replayed.fsrs_stability).toBeCloseTo(r2.card.fsrs_stability, 6);
     expect(replayed.fsrs_learning_steps).toBe(r2.card.fsrs_learning_steps);
@@ -219,12 +224,12 @@ describe('Cloze masking, IELTS spelling grader, and sentence boundary extraction
       'Dr. Smith studied e.g. marine algae at 3.5 meters depth. Excessive heat was detrimental to coral reefs. Next sentence.';
     const idx = passage.indexOf('detrimental');
     expect(extractSurroundingSentence(passage, idx, idx + 'detrimental'.length)).toBe(
-      'Excessive heat was detrimental to coral reefs.'
+      'Excessive heat was detrimental to coral reefs.',
     );
 
     const idx2 = passage.indexOf('algae');
     expect(extractSurroundingSentence(passage, idx2, idx2 + 'algae'.length)).toBe(
-      'Dr. Smith studied e.g. marine algae at 3.5 meters depth.'
+      'Dr. Smith studied e.g. marine algae at 3.5 meters depth.',
     );
   });
 });

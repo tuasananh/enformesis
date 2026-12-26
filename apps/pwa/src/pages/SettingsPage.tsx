@@ -6,15 +6,8 @@ import { db, getOrCreateSyncMeta, purgeUserLocalData, readSyncMeta } from '../db
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 
 export function SettingsPage() {
-  const {
-    user,
-    setUser,
-    defaultAccent,
-    setDefaultAccent,
-    theme,
-    setTheme,
-    showToast,
-  } = useUiStore();
+  const { user, setUser, defaultAccent, setDefaultAccent, theme, setTheme, showToast } =
+    useUiStore();
   const userId = getActiveUserId(user);
 
   const meta = useLiveQuery(() => readSyncMeta(userId), [userId]);
@@ -65,8 +58,14 @@ export function SettingsPage() {
       db.review_logs.filter((l) => l.user_id === userId && l.revoked_at === 0).toArray(),
     ]);
     const blob = new Blob(
-      [JSON.stringify({ exportedAt: new Date().toISOString(), vocab, pairs, mistakes, cards, logs }, null, 2)],
-      { type: 'application/json' }
+      [
+        JSON.stringify(
+          { exportedAt: new Date().toISOString(), vocab, pairs, mistakes, cards, logs },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
     );
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -98,11 +97,11 @@ export function SettingsPage() {
       </div>
 
       {/* Account & Sync */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-4">
+      <section className="space-y-4 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold">Cloud Sync Account</h2>
-            <p className="text-xs text-stone-muted dark:text-slate-400 mt-0.5">
+            <p className="mt-0.5 text-xs text-stone-muted dark:text-slate-400">
               {user
                 ? `Signed in as ${user.display_name} (${user.email})`
                 : 'Currently in Local-Only Guest Mode — sign in with Google to sync iPhone & Chrome Extension.'}
@@ -112,7 +111,7 @@ export function SettingsPage() {
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-slate-700 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3.5 py-2 text-xs font-semibold hover:bg-stone-50 dark:border-slate-700 dark:hover:bg-slate-800"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign out
@@ -120,7 +119,7 @@ export function SettingsPage() {
           ) : (
             <a
               href="/api/auth/google/start?return_to=/"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oxford text-white text-xs font-semibold hover:bg-indigo-800 transition whitespace-nowrap shrink-0"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-oxford px-4 py-2 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-indigo-800"
             >
               <LogIn className="h-3.5 w-3.5" />
               Sign in with Google
@@ -128,13 +127,13 @@ export function SettingsPage() {
           )}
         </div>
 
-        <div className="pt-3 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between">
+        <div className="flex items-center justify-between border-t border-stone-100 pt-3 dark:border-slate-800">
           <div className="text-xs text-stone-600 dark:text-slate-300">
             Pair your Desktop Chromium Extension (Study4 + YouTube 1-click capture)
           </div>
           <Link
             to="/pair"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-oxford dark:text-indigo-300 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-oxford dark:bg-indigo-950/60 dark:text-indigo-300"
           >
             <Link2 className="h-3.5 w-3.5" />
             Pair Extension
@@ -143,7 +142,7 @@ export function SettingsPage() {
       </section>
 
       {/* FSRS & Study Preferences */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-4">
+      <section className="space-y-4 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-sm font-semibold">FSRS &amp; Study Preferences</h2>
 
         <div className="space-y-1.5">
@@ -169,22 +168,22 @@ export function SettingsPage() {
 
         <div className="grid grid-cols-2 gap-3 pt-2">
           <div>
-            <label className="text-xs font-medium block mb-1">Default Audio Accent</label>
+            <label className="mb-1 block text-xs font-medium">Default Audio Accent</label>
             <select
               value={defaultAccent}
               onChange={(e) => setDefaultAccent(e.target.value as 'uk' | 'us')}
-              className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+              className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
             >
               <option value="uk">British (UK — IELTS Primary)</option>
               <option value="us">American (US)</option>
             </select>
           </div>
           <div>
-            <label className="text-xs font-medium block mb-1">Theme</label>
+            <label className="mb-1 block text-xs font-medium">Theme</label>
             <select
               value={theme}
               onChange={(e) => setTheme(e.target.value as 'system' | 'light' | 'dark')}
-              className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+              className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
             >
               <option value="system">System</option>
               <option value="light">Warm Paper (Light)</option>
@@ -195,13 +194,16 @@ export function SettingsPage() {
       </section>
 
       {/* Device-Local BYOK Gemini Key */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-3">
+      <section className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-oxford" />
-          <h2 className="text-sm font-semibold">Optional BYOK Gemini API Key (Device-Local Only)</h2>
+          <h2 className="text-sm font-semibold">
+            Optional BYOK Gemini API Key (Device-Local Only)
+          </h2>
         </div>
         <p className="text-xs text-stone-muted dark:text-slate-400">
-          Stored strictly in IndexedDB <code>local_device_secrets</code> on this device — never synced to D1.
+          Stored strictly in IndexedDB <code>local_device_secrets</code> on this device — never
+          synced to D1.
         </p>
         <div className="flex gap-2">
           <input
@@ -209,12 +211,12 @@ export function SettingsPage() {
             value={byokKey}
             onChange={(e) => setByokKey(e.target.value)}
             placeholder="AIza..."
-            className="flex-1 px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs font-mono"
+            className="flex-1 rounded-xl border border-stone-200 bg-paper px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
           />
           <button
             type="button"
             onClick={() => void handleSaveByok()}
-            className="px-4 py-2 rounded-xl bg-ink dark:bg-indigo-600 text-white text-xs font-semibold"
+            className="rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-white dark:bg-indigo-600"
           >
             Save Key
           </button>
@@ -222,7 +224,7 @@ export function SettingsPage() {
       </section>
 
       {/* Data Ownership & Backup */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 flex items-center justify-between">
+      <section className="flex items-center justify-between rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2.5">
           <ShieldCheck className="h-5 w-5 text-emerald-600" />
           <div>
@@ -235,7 +237,7 @@ export function SettingsPage() {
         <button
           type="button"
           onClick={() => void handleExportJson()}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-slate-700 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3.5 py-2 text-xs font-semibold hover:bg-stone-50 dark:border-slate-700 dark:hover:bg-slate-800"
         >
           <Download className="h-3.5 w-3.5" />
           Export

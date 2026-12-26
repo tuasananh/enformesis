@@ -106,7 +106,7 @@ async function enqueueMutation(
   entityType: SyncMutation['entity_type'],
   entityId: string,
   payload: SyncMutation['payload'],
-  now: number
+  now: number,
 ) {
   // Guest mode keeps sync_queue strictly empty until sign-in migration
   if (userId === 'guest') return;
@@ -159,7 +159,7 @@ export function buildDefaultSyncMeta(userId: string): SyncMetaRecord {
  */
 export async function readSyncMeta(
   userId: string,
-  database: EnformesisDB = db
+  database: EnformesisDB = db,
 ): Promise<SyncMetaRecord> {
   const existing = await database.sync_meta.get(userId);
   return existing ?? buildDefaultSyncMeta(userId);
@@ -167,7 +167,7 @@ export async function readSyncMeta(
 
 export async function getOrCreateSyncMeta(
   userId: string,
-  database: EnformesisDB = db
+  database: EnformesisDB = db,
 ): Promise<SyncMetaRecord> {
   const existing = await database.sync_meta.get(userId);
   if (existing) return existing;
@@ -203,7 +203,7 @@ export async function saveVocabOffline(
   userId: string,
   input: CreateVocabInput,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<{ entry: VocabEntry; cards: StudyCard[]; deduplicated?: boolean }> {
   const term = input.term.trim();
   const normalizedKey = normalizeTermKey(term);
@@ -219,7 +219,7 @@ export async function saveVocabOffline(
     .equals([userId, 0, normalizedKey])
     .toArray();
   const duplicate = candidates.find(
-    (c) => c.sense_key === senseKey && c.context_hash === contextHash
+    (c) => c.sense_key === senseKey && c.context_hash === contextHash,
   );
   if (duplicate) {
     const merged: VocabEntry = {
@@ -228,7 +228,9 @@ export async function saveVocabOffline(
       vi_meaning: duplicate.vi_meaning || (input.vi_meaning ?? '').slice(0, 1000),
       ipa_uk: duplicate.ipa_uk || (input.ipa_uk ?? ''),
       ipa_us: duplicate.ipa_us || (input.ipa_us ?? ''),
-      collocations: Array.from(new Set([...duplicate.collocations, ...(input.collocations ?? [])])).slice(0, 20),
+      collocations: Array.from(
+        new Set([...duplicate.collocations, ...(input.collocations ?? [])]),
+      ).slice(0, 20),
       tags: Array.from(new Set([...duplicate.tags, ...(input.tags ?? [])])).slice(0, 20),
       client_updated_at: now,
     };
@@ -279,14 +281,20 @@ export async function saveVocabOffline(
 
   const generatedCards = generateCardsForVocab(entry, now);
 
-  await database.transaction('rw', database.vocab_entries, database.cards, database.sync_queue, async () => {
-    await database.vocab_entries.put(entry);
-    await enqueueMutation(database, userId, 'vocab_entry', entry.id, entry, now);
-    for (const card of generatedCards) {
-      await database.cards.put(card);
-      await enqueueMutation(database, userId, 'card', card.id, card, now);
-    }
-  });
+  await database.transaction(
+    'rw',
+    database.vocab_entries,
+    database.cards,
+    database.sync_queue,
+    async () => {
+      await database.vocab_entries.put(entry);
+      await enqueueMutation(database, userId, 'vocab_entry', entry.id, entry, now);
+      for (const card of generatedCards) {
+        await database.cards.put(card);
+        await enqueueMutation(database, userId, 'card', card.id, card, now);
+      }
+    },
+  );
 
   return { entry, cards: generatedCards, deduplicated: false };
 }
@@ -295,10 +303,12 @@ export async function updateVocabOffline(
   existing: VocabEntry,
   patch: Partial<CreateVocabInput>,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<VocabEntry> {
   const term = (patch.term ?? existing.term).trim();
-  const contextSentence = (patch.context_sentence ?? existing.context_sentence).trim().slice(0, 600);
+  const contextSentence = (patch.context_sentence ?? existing.context_sentence)
+    .trim()
+    .slice(0, 600);
   const surface = extractClozeSurfaceForm(contextSentence, term, patch.lemma ?? existing.lemma);
   const updated: VocabEntry = {
     ...existing,
@@ -307,8 +317,10 @@ export async function updateVocabOffline(
     pos: patch.pos !== undefined ? patch.pos : existing.pos,
     ipa_uk: patch.ipa_uk !== undefined ? patch.ipa_uk : existing.ipa_uk,
     ipa_us: patch.ipa_us !== undefined ? patch.ipa_us : existing.ipa_us,
-    en_meaning: patch.en_meaning !== undefined ? patch.en_meaning.slice(0, 1000) : existing.en_meaning,
-    vi_meaning: patch.vi_meaning !== undefined ? patch.vi_meaning.slice(0, 1000) : existing.vi_meaning,
+    en_meaning:
+      patch.en_meaning !== undefined ? patch.en_meaning.slice(0, 1000) : existing.en_meaning,
+    vi_meaning:
+      patch.vi_meaning !== undefined ? patch.vi_meaning.slice(0, 1000) : existing.vi_meaning,
     context_sentence: contextSentence,
     context_hash: computeContextHash(contextSentence),
     cloze_surface_form: surface,
@@ -317,26 +329,34 @@ export async function updateVocabOffline(
     client_updated_at: now,
   };
 
-  await database.transaction('rw', database.vocab_entries, database.cards, database.sync_queue, async () => {
-    await database.vocab_entries.put(updated);
-    await enqueueMutation(database, existing.user_id, 'vocab_entry', updated.id, updated, now);
+  await database.transaction(
+    'rw',
+    database.vocab_entries,
+    database.cards,
+    database.sync_queue,
+    async () => {
+      await database.vocab_entries.put(updated);
+      await enqueueMutation(database, existing.user_id, 'vocab_entry', updated.id, updated, now);
 
-    // If user added a context sentence later, automatically create a Cloze card if missing!
-    if (surface && contextSentence) {
-      const existingCloze = await database.cards
-        .where('entry_id')
-        .equals(updated.id)
-        .filter((c) => c.deleted_at === 0 && c.card_type === 'cloze')
-        .first();
-      if (!existingCloze) {
-        const clozeCard = generateCardsForVocab(updated, now).find((c) => c.card_type === 'cloze');
-        if (clozeCard) {
-          await database.cards.put(clozeCard);
-          await enqueueMutation(database, existing.user_id, 'card', clozeCard.id, clozeCard, now);
+      // If user added a context sentence later, automatically create a Cloze card if missing!
+      if (surface && contextSentence) {
+        const existingCloze = await database.cards
+          .where('entry_id')
+          .equals(updated.id)
+          .filter((c) => c.deleted_at === 0 && c.card_type === 'cloze')
+          .first();
+        if (!existingCloze) {
+          const clozeCard = generateCardsForVocab(updated, now).find(
+            (c) => c.card_type === 'cloze',
+          );
+          if (clozeCard) {
+            await database.cards.put(clozeCard);
+            await enqueueMutation(database, existing.user_id, 'card', clozeCard.id, clozeCard, now);
+          }
         }
       }
-    }
-  });
+    },
+  );
 
   return updated;
 }
@@ -359,7 +379,7 @@ export async function saveParaphraseOffline(
   userId: string,
   input: CreateParaphraseInput,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<{ pair: ParaphrasePair; cards: StudyCard[]; deduplicated?: boolean }> {
   const pairHash = computePairHash(input.passage_phrase, input.question_phrase);
   const canonicalSource = normalizeCanonicalSourceId(input.source_url);
@@ -414,7 +434,7 @@ export async function saveParaphraseOffline(
         await database.cards.put(card);
         await enqueueMutation(database, userId, 'card', card.id, card, now);
       }
-    }
+    },
   );
 
   return { pair, cards: generatedCards, deduplicated: false };
@@ -422,9 +442,18 @@ export async function saveParaphraseOffline(
 
 export async function saveMistakeOffline(
   userId: string,
-  input: Omit<MistakeEntry, 'id' | 'user_id' | 'deleted_at' | 'client_updated_at' | 'sync_seq' | 'source_canonical_id' | 'resolved_at'>,
+  input: Omit<
+    MistakeEntry,
+    | 'id'
+    | 'user_id'
+    | 'deleted_at'
+    | 'client_updated_at'
+    | 'sync_seq'
+    | 'source_canonical_id'
+    | 'resolved_at'
+  >,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<MistakeEntry> {
   const mistake: MistakeEntry = {
     ...input,
@@ -449,7 +478,7 @@ export async function recordReviewOffline(
   card: StudyCard,
   rating: 1 | 2 | 3 | 4,
   opts: { durationMs?: number; typedAnswer?: string | null; now?: number } = {},
-  database: EnformesisDB = db
+  database: EnformesisDB = db,
 ): Promise<{ card: StudyCard; reviewLog: ReviewLog }> {
   const now = opts.now ?? Date.now();
   const meta = await getOrCreateSyncMeta(card.user_id, database);
@@ -461,19 +490,25 @@ export async function recordReviewOffline(
     dayStart: meta.dayStart,
   });
 
-  await database.transaction('rw', database.cards, database.review_logs, database.sync_queue, async () => {
-    await database.cards.put(result.card);
-    await database.review_logs.put(result.reviewLog);
-    await enqueueMutation(database, card.user_id, 'card', result.card.id, result.card, now);
-    await enqueueMutation(
-      database,
-      card.user_id,
-      'review_log',
-      result.reviewLog.id,
-      result.reviewLog,
-      now
-    );
-  });
+  await database.transaction(
+    'rw',
+    database.cards,
+    database.review_logs,
+    database.sync_queue,
+    async () => {
+      await database.cards.put(result.card);
+      await database.review_logs.put(result.reviewLog);
+      await enqueueMutation(database, card.user_id, 'card', result.card.id, result.card, now);
+      await enqueueMutation(
+        database,
+        card.user_id,
+        'review_log',
+        result.reviewLog.id,
+        result.reviewLog,
+        now,
+      );
+    },
+  );
 
   return result;
 }
@@ -482,23 +517,29 @@ export async function undoReviewOffline(
   card: StudyCard,
   log: ReviewLog,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<{ card: StudyCard; revokedLog: ReviewLog }> {
   const result = undoCardReview(card, log, now);
 
-  await database.transaction('rw', database.cards, database.review_logs, database.sync_queue, async () => {
-    await database.cards.put(result.card);
-    await database.review_logs.put(result.revokedLog);
-    await enqueueMutation(database, card.user_id, 'card', result.card.id, result.card, now);
-    await enqueueMutation(
-      database,
-      card.user_id,
-      'review_log',
-      result.revokedLog.id,
-      result.revokedLog,
-      now
-    );
-  });
+  await database.transaction(
+    'rw',
+    database.cards,
+    database.review_logs,
+    database.sync_queue,
+    async () => {
+      await database.cards.put(result.card);
+      await database.review_logs.put(result.revokedLog);
+      await enqueueMutation(database, card.user_id, 'card', result.card.id, result.card, now);
+      await enqueueMutation(
+        database,
+        card.user_id,
+        'review_log',
+        result.revokedLog.id,
+        result.revokedLog,
+        now,
+      );
+    },
+  );
 
   return result;
 }
@@ -506,7 +547,7 @@ export async function undoReviewOffline(
 export async function toggleSuspendCardOffline(
   card: StudyCard,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<StudyCard> {
   const updated: StudyCard = {
     ...card,
@@ -524,31 +565,37 @@ export async function toggleSuspendCardOffline(
 export async function softDeleteVocabOffline(
   entry: VocabEntry,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<void> {
   const deletedEntry: VocabEntry = {
     ...entry,
     deleted_at: now,
     client_updated_at: now,
   };
-  await database.transaction('rw', database.vocab_entries, database.cards, database.sync_queue, async () => {
-    await database.vocab_entries.put(deletedEntry);
-    await enqueueMutation(database, entry.user_id, 'vocab_entry', entry.id, deletedEntry, now);
-    const childCards = await database.cards.where('entry_id').equals(entry.id).toArray();
-    for (const c of childCards) {
-      if (c.deleted_at === 0) {
-        const deletedCard: StudyCard = { ...c, deleted_at: now, client_updated_at: now };
-        await database.cards.put(deletedCard);
-        await enqueueMutation(database, entry.user_id, 'card', c.id, deletedCard, now);
+  await database.transaction(
+    'rw',
+    database.vocab_entries,
+    database.cards,
+    database.sync_queue,
+    async () => {
+      await database.vocab_entries.put(deletedEntry);
+      await enqueueMutation(database, entry.user_id, 'vocab_entry', entry.id, deletedEntry, now);
+      const childCards = await database.cards.where('entry_id').equals(entry.id).toArray();
+      for (const c of childCards) {
+        if (c.deleted_at === 0) {
+          const deletedCard: StudyCard = { ...c, deleted_at: now, client_updated_at: now };
+          await database.cards.put(deletedCard);
+          await enqueueMutation(database, entry.user_id, 'card', c.id, deletedCard, now);
+        }
       }
-    }
-  });
+    },
+  );
 }
 
 export async function softDeleteMistakeOffline(
   mistake: MistakeEntry,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<void> {
   const deletedMistake: MistakeEntry = {
     ...mistake,
@@ -564,7 +611,7 @@ export async function softDeleteMistakeOffline(
 export async function softDeleteParaphraseOffline(
   pair: ParaphrasePair,
   database: EnformesisDB = db,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<void> {
   const deletedPair: ParaphrasePair = {
     ...pair,
@@ -587,7 +634,7 @@ export async function softDeleteParaphraseOffline(
           await enqueueMutation(database, pair.user_id, 'card', c.id, deletedCard, now);
         }
       }
-    }
+    },
   );
 }
 
@@ -597,7 +644,7 @@ export async function softDeleteParaphraseOffline(
  */
 export async function migrateGuestLocalRecords(
   realUserId: string,
-  database: EnformesisDB = db
+  database: EnformesisDB = db,
 ): Promise<{
   mistakes: MistakeEntry[];
   vocab_entries: VocabEntry[];
@@ -630,10 +677,7 @@ export async function migrateGuestLocalRecords(
         .toArray();
       const cards = await database.cards
         .where('[user_id+deleted_at+suspended+fsrs_due_at]')
-        .between(
-          ['guest', 0, 0, 0],
-          ['guest', Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER]
-        )
+        .between(['guest', 0, 0, 0], ['guest', Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER])
         .toArray();
       const logs = await database.review_logs
         .where('[user_id+reviewed_at]')
@@ -662,7 +706,7 @@ export async function migrateGuestLocalRecords(
         cards: rCards,
         review_logs: rLogs,
       };
-    }
+    },
   );
 }
 
@@ -672,7 +716,7 @@ export async function migrateGuestLocalRecords(
  */
 export async function purgeUserLocalData(
   userId: string,
-  database: EnformesisDB = db
+  database: EnformesisDB = db,
 ): Promise<void> {
   if (userId === 'guest') return;
   await database.transaction(
@@ -694,13 +738,13 @@ export async function purgeUserLocalData(
       await database.review_logs.filter((l) => l.user_id === userId).delete();
       await database.sync_queue.filter((q) => q.user_id === userId).delete();
       await database.sync_meta.delete(userId);
-    }
+    },
   );
 }
 
 export async function seedStarterIeltsDeck(
   userId: string,
-  database: EnformesisDB = db
+  database: EnformesisDB = db,
 ): Promise<void> {
   const now = Date.now();
   await saveVocabOffline(
@@ -723,7 +767,7 @@ export async function seedStarterIeltsDeck(
       tags: ['band-7.5', 'reading'],
     },
     database,
-    now - 30
+    now - 30,
   );
 
   await saveVocabOffline(
@@ -746,7 +790,7 @@ export async function seedStarterIeltsDeck(
       tags: ['environment', 'band-8'],
     },
     database,
-    now - 20
+    now - 20,
   );
 
   await saveVocabOffline(
@@ -768,7 +812,7 @@ export async function seedStarterIeltsDeck(
       tags: ['listening-spelling', 'band-7'],
     },
     database,
-    now - 10
+    now - 10,
   );
 
   await saveParaphraseOffline(
@@ -779,13 +823,14 @@ export async function seedStarterIeltsDeck(
       skill: 'reading',
       passage_context:
         'Unchecked urban expansion posed a substantial threat to native wildlife across the basin.',
-      question_context: 'Urban development endangered indigenous species in the region. (TRUE/FALSE/NG)',
+      question_context:
+        'Urban development endangered indigenous species in the region. (TRUE/FALSE/NG)',
       source_site: 'study4',
       source_title: 'Cambridge 18 Test 2 — Reading Passage 1',
       note: 'Classic IELTS T/F/NG paraphrase: "posed a threat to" = "endangered", "native wildlife" = "indigenous species".',
       tags: ['tfng', 'paraphrase'],
     },
     database,
-    now - 5
+    now - 5,
   );
 }

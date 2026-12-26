@@ -28,11 +28,7 @@ function isSecureRequest(url: string): boolean {
   return url.startsWith('https://');
 }
 
-function setSessionCookies(
-  c: Context<AppEnv>,
-  accessJwt: string,
-  refreshToken: string
-) {
+function setSessionCookies(c: Context<AppEnv>, accessJwt: string, refreshToken: string) {
   const secure = isSecureRequest(c.req.url);
   setCookie(c, ACCESS_COOKIE_NAME, accessJwt, {
     httpOnly: true,
@@ -56,7 +52,7 @@ async function issueSessionTokens(
   tokenVersion: number,
   clientType: 'pwa' | 'extension',
   deviceLabel: string = '',
-  existingFamilyId?: string
+  existingFamilyId?: string,
 ): Promise<{ sessionId: string; accessJwt: string; refreshToken: string; expiresAt: number }> {
   const now = Date.now();
   const sessionId = uuidv7(now);
@@ -67,9 +63,19 @@ async function issueSessionTokens(
 
   await env.USER_DB.prepare(
     `INSERT INTO sessions (id, user_id, client_type, device_label, refresh_token_hash, token_family_id, last_used_at, expires_at, revoked_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
   )
-    .bind(sessionId, userId, clientType, deviceLabel.slice(0, 100), refreshHash, familyId, now, expiresAt, now)
+    .bind(
+      sessionId,
+      userId,
+      clientType,
+      deviceLabel.slice(0, 100),
+      refreshHash,
+      familyId,
+      now,
+      expiresAt,
+      now,
+    )
     .run();
 
   const accessJwt = await signAccessJwt(
@@ -80,7 +86,7 @@ async function issueSessionTokens(
       tv: tokenVersion,
     },
     getJwtSecret(env),
-    ACCESS_TTL_SEC
+    ACCESS_TTL_SEC,
   );
 
   return { sessionId, accessJwt, refreshToken, expiresAt };
@@ -94,7 +100,7 @@ authRoutes.get('/google/start', async (c) => {
         error: 'google_oauth_not_configured',
         message: 'Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .dev.vars or Worker secrets.',
       },
-      501
+      501,
     );
   }
 
@@ -130,7 +136,7 @@ authRoutes.get('/google/start', async (c) => {
       sameSite: 'Lax',
       path: '/api/auth/google',
       maxAge: 600,
-    }
+    },
   );
 
   const redirectUri = `${new URL(c.req.url).origin}/api/auth/google/callback`;
@@ -226,7 +232,7 @@ authRoutes.get('/google/callback', async (c) => {
   const displayName = (profile.name || profile.email.split('@')[0] || 'Learner').slice(0, 120);
 
   const existing = await c.env.USER_DB.prepare(
-    'SELECT id, token_version FROM users WHERE google_sub = ? AND deleted_at = 0'
+    'SELECT id, token_version FROM users WHERE google_sub = ? AND deleted_at = 0',
   )
     .bind(profile.sub)
     .first<{ id: string; token_version: number }>();
@@ -238,7 +244,7 @@ authRoutes.get('/google/callback', async (c) => {
     userId = existing.id;
     tokenVersion = existing.token_version;
     await c.env.USER_DB.prepare(
-      `UPDATE users SET email = ?, email_verified = 1, display_name = ?, avatar_url = ? WHERE id = ?`
+      `UPDATE users SET email = ?, email_verified = 1, display_name = ?, avatar_url = ? WHERE id = ?`,
     )
       .bind(profile.email.slice(0, 320), displayName, safeAvatar, userId)
       .run();
@@ -247,7 +253,7 @@ authRoutes.get('/google/callback', async (c) => {
     tokenVersion = 1;
     await c.env.USER_DB.prepare(
       `INSERT INTO users (id, google_sub, email, email_verified, display_name, avatar_url, fsrs_params_json, preferences_json, created_at)
-       VALUES (?, ?, ?, 1, ?, ?, ?, '{}', ?)`
+       VALUES (?, ?, ?, 1, ?, ?, ?, '{}', ?)`,
     )
       .bind(
         userId,
@@ -256,7 +262,7 @@ authRoutes.get('/google/callback', async (c) => {
         displayName,
         safeAvatar,
         JSON.stringify(DEFAULT_FSRS_PARAMS),
-        now
+        now,
       )
       .run();
   }
@@ -275,7 +281,7 @@ authRoutes.get('/me', optionalAuth, async (c) => {
   }
   const user = await c.env.USER_DB.prepare(
     `SELECT id, email, display_name, avatar_url, timezone, day_start, fsrs_params_json, preferences_json, plan_tier, settings_updated_at, sync_seq
-     FROM users WHERE id = ? AND deleted_at = 0`
+     FROM users WHERE id = ? AND deleted_at = 0`,
   )
     .bind(auth.userId)
     .first<Record<string, unknown>>();
@@ -330,7 +336,7 @@ authRoutes.post('/refresh', async (c) => {
 
   const session = await c.env.USER_DB.prepare(
     `SELECT id, user_id, client_type, device_label, token_family_id, expires_at, revoked_at
-     FROM sessions WHERE refresh_token_hash = ?`
+     FROM sessions WHERE refresh_token_hash = ?`,
   )
     .bind(tokenHash)
     .first<{
@@ -350,7 +356,7 @@ authRoutes.post('/refresh', async (c) => {
   // Replay detection: if a revoked token is reused, revoke the ENTIRE token family!
   if (session.revoked_at !== 0) {
     await c.env.USER_DB.prepare(
-      'UPDATE sessions SET revoked_at = ? WHERE token_family_id = ? AND revoked_at = 0'
+      'UPDATE sessions SET revoked_at = ? WHERE token_family_id = ? AND revoked_at = 0',
     )
       .bind(now, session.token_family_id)
       .run();
@@ -362,7 +368,7 @@ authRoutes.post('/refresh', async (c) => {
   }
 
   const user = await c.env.USER_DB.prepare(
-    'SELECT token_version, deleted_at FROM users WHERE id = ?'
+    'SELECT token_version, deleted_at FROM users WHERE id = ?',
   )
     .bind(session.user_id)
     .first<{ token_version: number; deleted_at: number }>();
@@ -373,14 +379,14 @@ authRoutes.post('/refresh', async (c) => {
 
   // Atomically revoke the consumed refresh token before issuing its successor
   const revoked = await c.env.USER_DB.prepare(
-    'UPDATE sessions SET revoked_at = ?, last_used_at = ? WHERE id = ? AND revoked_at = 0 RETURNING id'
+    'UPDATE sessions SET revoked_at = ?, last_used_at = ? WHERE id = ? AND revoked_at = 0 RETURNING id',
   )
     .bind(now, now, session.id)
     .first<{ id: string }>();
 
   if (!revoked) {
     await c.env.USER_DB.prepare(
-      'UPDATE sessions SET revoked_at = ? WHERE token_family_id = ? AND revoked_at = 0'
+      'UPDATE sessions SET revoked_at = ? WHERE token_family_id = ? AND revoked_at = 0',
     )
       .bind(now, session.token_family_id)
       .run();
@@ -393,7 +399,7 @@ authRoutes.post('/refresh', async (c) => {
     user.token_version,
     session.client_type,
     session.device_label,
-    session.token_family_id
+    session.token_family_id,
   );
 
   if (session.client_type === 'pwa' && !bodyToken) {
@@ -412,7 +418,7 @@ authRoutes.post('/logout', requireAuth, async (c) => {
   const auth = c.get('auth')!;
   const now = Date.now();
   await c.env.USER_DB.prepare(
-    'UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at = 0'
+    'UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at = 0',
   )
     .bind(now, auth.sessionId, auth.userId)
     .run();
@@ -427,10 +433,10 @@ authRoutes.post('/logout-all', requireAuth, async (c) => {
   const now = Date.now();
   await c.env.USER_DB.batch([
     c.env.USER_DB.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').bind(
-      auth.userId
+      auth.userId,
     ),
     c.env.USER_DB.prepare(
-      'UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at = 0'
+      'UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at = 0',
     ).bind(now, auth.userId),
   ]);
 
@@ -450,13 +456,12 @@ authRoutes.post('/pair/start', requireAuth, async (c) => {
   const expiresAt = now + PAIR_CODE_TTL_MS;
 
   await c.env.USER_DB.batch([
-    c.env.USER_DB.prepare('DELETE FROM extension_pair_codes WHERE user_id = ? AND expires_at <= ?').bind(
-      auth.userId,
-      now
-    ),
+    c.env.USER_DB.prepare(
+      'DELETE FROM extension_pair_codes WHERE user_id = ? AND expires_at <= ?',
+    ).bind(auth.userId, now),
     c.env.USER_DB.prepare(
       `INSERT INTO extension_pair_codes (code_hash, user_id, failed_attempts, expires_at, used_at, created_at)
-       VALUES (?, ?, 0, ?, 0, ?)`
+       VALUES (?, ?, 0, ?, 0, ?)`,
     ).bind(codeHash, auth.userId, expiresAt, now),
   ]);
 
@@ -483,7 +488,10 @@ authRoutes.post('/pair/exchange', async (c) => {
     return c.json({ error: 'invalid_pair_code_format' }, 400);
   }
 
-  const normalizedCode = parsed.data.pair_code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const normalizedCode = parsed.data.pair_code
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
   const codeHash = await sha256Hex(normalizedCode);
   const now = Date.now();
 
@@ -491,7 +499,7 @@ authRoutes.post('/pair/exchange', async (c) => {
     `UPDATE extension_pair_codes
      SET used_at = ?
      WHERE code_hash = ? AND used_at = 0 AND expires_at > ? AND failed_attempts < 3
-     RETURNING user_id`
+     RETURNING user_id`,
   )
     .bind(now, codeHash, now)
     .first<{ user_id: string }>();
@@ -499,7 +507,7 @@ authRoutes.post('/pair/exchange', async (c) => {
   if (!consumed) {
     // Increment failed_attempts on matching row if still open, to enforce brute-force lockout
     await c.env.USER_DB.prepare(
-      `UPDATE extension_pair_codes SET failed_attempts = failed_attempts + 1 WHERE code_hash = ? AND used_at = 0`
+      `UPDATE extension_pair_codes SET failed_attempts = failed_attempts + 1 WHERE code_hash = ? AND used_at = 0`,
     )
       .bind(codeHash)
       .run();
@@ -507,7 +515,7 @@ authRoutes.post('/pair/exchange', async (c) => {
   }
 
   const user = await c.env.USER_DB.prepare(
-    'SELECT id, email, display_name, token_version, deleted_at FROM users WHERE id = ?'
+    'SELECT id, email, display_name, token_version, deleted_at FROM users WHERE id = ?',
   )
     .bind(consumed.user_id)
     .first<{
@@ -527,7 +535,7 @@ authRoutes.post('/pair/exchange', async (c) => {
     user.id,
     user.token_version,
     'extension',
-    parsed.data.device_label
+    parsed.data.device_label,
   );
 
   return c.json({

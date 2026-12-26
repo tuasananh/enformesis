@@ -26,14 +26,19 @@ async function resolveAuth(c: Parameters<MiddlewareHandler<AppEnv>>[0]) {
   // Enforce same-origin CSRF check on cookie-authenticated state-changing requests
   if (viaCookie && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     const secFetchSite = c.req.header('sec-fetch-site');
-    if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site' && secFetchSite !== 'none') {
+    if (
+      secFetchSite &&
+      secFetchSite !== 'same-origin' &&
+      secFetchSite !== 'same-site' &&
+      secFetchSite !== 'none'
+    ) {
       return null;
     }
   }
 
   // Verify token_version against users table (fast PK lookup = 1 rows_read)
   const userRow = await c.env.USER_DB.prepare(
-    'SELECT token_version, deleted_at FROM users WHERE id = ?'
+    'SELECT token_version, deleted_at FROM users WHERE id = ?',
   )
     .bind(payload.sub)
     .first<{ token_version: number; deleted_at: number }>();

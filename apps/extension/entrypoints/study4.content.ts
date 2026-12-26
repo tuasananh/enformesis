@@ -13,7 +13,7 @@ function injectTrapButtons() {
 
   // Defensive structural selectors across Study4 result/explanation items
   const wrongItems = document.querySelectorAll(
-    '.result-answers-item, .question-item-wrapper, [data-question-id]'
+    '.result-answers-item, .question-item-wrapper, [data-question-id]',
   );
 
   wrongItems.forEach((item) => {
@@ -50,7 +50,8 @@ function injectTrapButtons() {
 
       const correctEl = item.querySelector('.text-success, .correct-answer, [data-correct-answer]');
       const userEl = item.querySelector('.text-danger, .user-answer');
-      const correctAnswer = (correctEl?.textContent || '').replace(/^.*?:/, '').trim() || 'Review answer';
+      const correctAnswer =
+        (correctEl?.textContent || '').replace(/^.*?:/, '').trim() || 'Review answer';
       const userAnswer = (userEl?.textContent || '').replace(/^.*?:/, '').trim() || null;
       const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 400);
       const skill = detectStudy4Skill();

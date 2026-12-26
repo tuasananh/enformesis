@@ -83,10 +83,7 @@ async function handleLookup(term: string): Promise<LookupMessageResponse> {
   }
 }
 
-async function handleEnrich(
-  term: string,
-  contextSentence: string
-): Promise<EnrichMessageResponse> {
+async function handleEnrich(term: string, contextSentence: string): Promise<EnrichMessageResponse> {
   try {
     const res = await apiFetchAuthed('/api/lookup/enrich', {
       method: 'POST',
@@ -105,7 +102,7 @@ async function handleEnrich(
 }
 
 async function handleCaptureVocab(
-  msg: Extract<ExtMessage, { type: 'CAPTURE_VOCAB' }>
+  msg: Extract<ExtMessage, { type: 'CAPTURE_VOCAB' }>,
 ): Promise<CaptureMessageResponse> {
   const auth = await readAuth();
   const now = Date.now();
@@ -192,7 +189,7 @@ async function handleCaptureVocab(
 }
 
 async function handleCaptureParaphrase(
-  msg: Extract<ExtMessage, { type: 'CAPTURE_PARAPHRASE' }>
+  msg: Extract<ExtMessage, { type: 'CAPTURE_PARAPHRASE' }>,
 ): Promise<CaptureMessageResponse> {
   const auth = await readAuth();
   const now = Date.now();
@@ -253,7 +250,7 @@ async function handleCaptureParaphrase(
 }
 
 async function handleCaptureMistake(
-  msg: Extract<ExtMessage, { type: 'CAPTURE_MISTAKE' }>
+  msg: Extract<ExtMessage, { type: 'CAPTURE_MISTAKE' }>,
 ): Promise<CaptureMessageResponse> {
   const auth = await readAuth();
   const now = Date.now();

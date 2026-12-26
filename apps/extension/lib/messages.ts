@@ -1,9 +1,4 @@
-import type {
-  EnrichResponse,
-  LookupResponse,
-  QuestionType,
-  Skill,
-} from '@enformesis/shared';
+import type { EnrichResponse, LookupResponse, QuestionType, Skill } from '@enformesis/shared';
 import type { ExtensionAuthState, ExtensionSettings } from './storage';
 
 export type ExtMessage =
@@ -59,13 +54,10 @@ export interface StatusResponse {
 }
 
 export type LookupMessageResponse =
-  | { ok: true; data: LookupResponse }
-  | { ok: false; error: string };
+  { ok: true; data: LookupResponse } | { ok: false; error: string };
 
 export type EnrichMessageResponse =
-  | { ok: true; data: EnrichResponse }
-  | { ok: false; error: string };
+  { ok: true; data: EnrichResponse } | { ok: false; error: string };
 
 export type CaptureMessageResponse =
-  | { ok: true; synced: boolean; cardCount: number; message: string }
-  | { ok: false; error: string };
+  { ok: true; synced: boolean; cardCount: number; message: string } | { ok: false; error: string };

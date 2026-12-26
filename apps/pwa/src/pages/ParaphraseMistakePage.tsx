@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowRight, CheckCircle2, Plus, Sparkles, Trash2 } from 'lucide-react';
-import { QUESTION_TYPE_VALUES, type LookupResponse, type MistakeEntry, type QuestionType, type Skill } from '@enformesis/shared';
+import {
+  QUESTION_TYPE_VALUES,
+  type LookupResponse,
+  type MistakeEntry,
+  type QuestionType,
+  type Skill,
+} from '@enformesis/shared';
 import {
   db,
   saveMistakeOffline,
@@ -38,7 +44,7 @@ export function ParaphraseMistakePage() {
         .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .reverse()
         .toArray(),
-    [userId]
+    [userId],
   );
 
   const mistakes = useLiveQuery(
@@ -48,7 +54,7 @@ export function ParaphraseMistakePage() {
         .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .reverse()
         .toArray(),
-    [userId]
+    [userId],
   );
 
   // Track which mistakes are already linked to an SRS vocab entry or paraphrase pair
@@ -88,7 +94,7 @@ export function ParaphraseMistakePage() {
     showToast(
       deduplicated
         ? 'That Paraphrase Pair is already in your Vault.'
-        : 'Saved Paraphrase Pair + 2 directional FSRS cards!'
+        : 'Saved Paraphrase Pair + 2 directional FSRS cards!',
     );
     scheduleDebouncedSync(userId);
   };
@@ -182,16 +188,16 @@ export function ParaphraseMistakePage() {
       </div>
 
       <Tabs.Root defaultValue="paraphrases" className="space-y-4">
-        <Tabs.List className="grid grid-cols-2 p-1 rounded-2xl bg-stone-200/70 dark:bg-slate-800/80">
+        <Tabs.List className="grid grid-cols-2 rounded-2xl bg-stone-200/70 p-1 dark:bg-slate-800/80">
           <Tabs.Trigger
             value="paraphrases"
-            className="py-2 rounded-xl text-xs font-semibold data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:text-oxford dark:data-[state=active]:text-indigo-300 data-[state=active]:shadow-xs transition"
+            className="rounded-xl py-2 text-xs font-semibold transition data-[state=active]:bg-white data-[state=active]:text-oxford data-[state=active]:shadow-xs dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-indigo-300"
           >
             Paraphrase Pairs ({pairs?.length ?? 0})
           </Tabs.Trigger>
           <Tabs.Trigger
             value="mistakes"
-            className="py-2 rounded-xl text-xs font-semibold data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:text-oxford dark:data-[state=active]:text-indigo-300 data-[state=active]:shadow-xs transition"
+            className="rounded-xl py-2 text-xs font-semibold transition data-[state=active]:bg-white data-[state=active]:text-oxford data-[state=active]:shadow-xs dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-indigo-300"
           >
             Mistake Traps ({mistakes?.length ?? 0})
           </Tabs.Trigger>
@@ -202,19 +208,19 @@ export function ParaphraseMistakePage() {
             onSubmit={(e) => {
               void handleAddParaphrase(e);
             }}
-            className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4 space-y-3"
+            className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="text-xs font-semibold text-stone-600 dark:text-slate-300">
               Add Passage ↔ Question Paraphrase Pair (auto-creates 2 directional cards)
             </div>
-            <div className="grid sm:grid-cols-2 gap-2.5">
+            <div className="grid gap-2.5 sm:grid-cols-2">
               <input
                 type="text"
                 required
                 value={passagePhrase}
                 onChange={(e) => setPassagePhrase(e.target.value)}
                 placeholder="Passage phrase (e.g. detrimental effect)"
-                className="px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-sm"
+                className="rounded-xl border border-stone-200 bg-paper px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
               <input
                 type="text"
@@ -222,7 +228,7 @@ export function ParaphraseMistakePage() {
                 value={questionPhrase}
                 onChange={(e) => setQuestionPhrase(e.target.value)}
                 placeholder="Question synonym (e.g. harmful impact)"
-                className="px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-sm"
+                className="rounded-xl border border-stone-200 bg-paper px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
             <input
@@ -230,7 +236,7 @@ export function ParaphraseMistakePage() {
               value={passageContext}
               onChange={(e) => setPassageContext(e.target.value)}
               placeholder="Optional passage context sentence"
-              className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs font-serif"
+              className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 font-serif text-xs dark:border-slate-700 dark:bg-slate-950"
             />
             <div className="flex gap-2">
               <input
@@ -238,11 +244,11 @@ export function ParaphraseMistakePage() {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Optional note (e.g. T/F/NG synonym trap)"
-                className="flex-1 px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+                className="flex-1 rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-oxford text-white text-xs font-semibold hover:bg-indigo-800 transition"
+                className="inline-flex items-center gap-1 rounded-xl bg-oxford px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-800"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Save
@@ -254,15 +260,15 @@ export function ParaphraseMistakePage() {
             {pairs?.map((pair) => (
               <div
                 key={pair.id}
-                className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4 space-y-2"
+                className="space-y-2 rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                    <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200">
+                    <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
                       {pair.passage_phrase}
                     </span>
-                    <ArrowRight className="h-4 w-4 text-stone-400 shrink-0" />
-                    <span className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-oxford dark:text-indigo-200">
+                    <ArrowRight className="h-4 w-4 shrink-0 text-stone-400" />
+                    <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-oxford dark:bg-indigo-950/50 dark:text-indigo-200">
                       {pair.question_phrase}
                     </span>
                   </div>
@@ -275,15 +281,19 @@ export function ParaphraseMistakePage() {
                         scheduleDebouncedSync(userId);
                       })();
                     }}
-                    className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
+                    className="rounded-lg p-1.5 text-stone-400 hover:text-rose-600"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
                 {pair.passage_context && (
-                  <p className="font-serif text-xs italic text-stone-500">“{pair.passage_context}”</p>
+                  <p className="font-serif text-xs text-stone-500 italic">
+                    “{pair.passage_context}”
+                  </p>
                 )}
-                {pair.note && <p className="text-xs text-stone-600 dark:text-slate-300">{pair.note}</p>}
+                {pair.note && (
+                  <p className="text-xs text-stone-600 dark:text-slate-300">{pair.note}</p>
+                )}
               </div>
             ))}
           </div>
@@ -294,7 +304,7 @@ export function ParaphraseMistakePage() {
             onSubmit={(e) => {
               void handleAddMistake(e);
             }}
-            className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4 space-y-3"
+            className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="text-xs font-semibold text-stone-600 dark:text-slate-300">
               Log IELTS Listening / Reading Trap
@@ -303,7 +313,7 @@ export function ParaphraseMistakePage() {
               <select
                 value={skill}
                 onChange={(e) => setSkill(e.target.value as Skill)}
-                className="px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+                className="rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               >
                 <option value="listening">Listening</option>
                 <option value="reading">Reading</option>
@@ -311,7 +321,7 @@ export function ParaphraseMistakePage() {
               <select
                 value={questionType}
                 onChange={(e) => setQuestionType(e.target.value as QuestionType)}
-                className="px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+                className="rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               >
                 {QUESTION_TYPE_VALUES.map((qt) => (
                   <option key={qt} value={qt}>
@@ -326,7 +336,7 @@ export function ParaphraseMistakePage() {
               value={promptSnippet}
               onChange={(e) => setPromptSnippet(e.target.value)}
               placeholder="Question snippet or context sentence"
-              className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-sm"
+              className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -334,7 +344,7 @@ export function ParaphraseMistakePage() {
                 value={userAnswer}
                 onChange={(e) => setUserAnswer(e.target.value)}
                 placeholder="Your wrong answer (e.g. accomodation)"
-                className="px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+                className="rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               />
               <input
                 type="text"
@@ -342,7 +352,7 @@ export function ParaphraseMistakePage() {
                 value={correctAnswer}
                 onChange={(e) => setCorrectAnswer(e.target.value)}
                 placeholder="Correct answer (e.g. accommodation)"
-                className="px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+                className="rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
             <div className="flex gap-2">
@@ -351,11 +361,11 @@ export function ParaphraseMistakePage() {
                 value={trapNote}
                 onChange={(e) => setTrapNote(e.target.value)}
                 placeholder="Why did you miss it? (distractor, double-m spelling...)"
-                className="flex-1 px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-paper dark:bg-slate-950 text-xs"
+                className="flex-1 rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-oxford text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1 rounded-xl bg-oxford px-4 py-2 text-xs font-semibold text-white"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Log
@@ -369,14 +379,14 @@ export function ParaphraseMistakePage() {
               return (
                 <div
                   key={m.id}
-                  className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4 space-y-2"
+                  className="space-y-2 rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                      <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 uppercase dark:bg-rose-950/60 dark:text-rose-300">
                         {m.skill}
                       </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-300">
+                      <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] text-stone-600 dark:bg-slate-800 dark:text-slate-300">
                         {m.question_type.replace(/_/g, ' ')}
                       </span>
                     </div>
@@ -390,7 +400,7 @@ export function ParaphraseMistakePage() {
                         <button
                           type="button"
                           onClick={() => void handleTurnMistakeIntoSrs(m)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-oxford dark:text-indigo-300 text-[11px] font-semibold hover:bg-indigo-100 transition"
+                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-oxford transition hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
                         >
                           <Sparkles className="h-3 w-3" />
                           Turn into SRS Card
@@ -406,16 +416,16 @@ export function ParaphraseMistakePage() {
                           })();
                         }}
                         aria-label="Delete mistake"
-                        className="p-1 rounded-lg text-stone-400 hover:text-rose-600"
+                        className="rounded-lg p-1 text-stone-400 hover:text-rose-600"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
                   <p className="text-sm text-ink dark:text-slate-100">{m.prompt_snippet}</p>
-                  <div className="text-xs flex items-center gap-2">
+                  <div className="flex items-center gap-2 text-xs">
                     {m.user_answer && (
-                      <span className="line-through text-rose-600 font-mono">{m.user_answer}</span>
+                      <span className="font-mono text-rose-600 line-through">{m.user_answer}</span>
                     )}
                     <ArrowRight className="h-3 w-3 text-stone-400" />
                     <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">

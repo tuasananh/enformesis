@@ -46,7 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         .limit(200)
         .toArray();
       return cards.filter(
-        (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation')
+        (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation'),
       ).length;
     }, [userId, commuteQuietMode]) ?? 0;
 
@@ -67,16 +67,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col md:flex-row bg-paper dark:bg-slate-950 text-ink dark:text-slate-100">
+    <div className="flex min-h-dvh flex-col bg-paper text-ink md:flex-row dark:bg-slate-950 dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:sticky md:top-0 md:h-dvh md:self-start md:w-60 md:flex-col overflow-y-auto border-r border-stone-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 backdrop-blur px-4 py-6 shrink-0">
-        <div className="flex items-center gap-2.5 px-2 mb-8">
-          <div className="h-8 w-8 rounded-lg bg-oxford text-white flex items-center justify-center font-bold text-sm shadow-xs">
+      <aside className="hidden shrink-0 overflow-y-auto border-r border-stone-200/80 bg-white/80 px-4 py-6 backdrop-blur md:sticky md:top-0 md:flex md:h-dvh md:w-60 md:flex-col md:self-start dark:border-slate-800 dark:bg-slate-900/70">
+        <div className="mb-8 flex items-center gap-2.5 px-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-oxford text-sm font-bold text-white shadow-xs">
             E
           </div>
           <div>
-            <div className="font-semibold tracking-tight text-sm leading-none">Enformesis</div>
-            <div className="text-[11px] text-stone-muted dark:text-slate-400 mt-0.5">
+            <div className="text-sm leading-none font-semibold tracking-tight">Enformesis</div>
+            <div className="mt-0.5 text-[11px] text-stone-muted dark:text-slate-400">
               IELTS FSRS Studio
             </div>
           </div>
@@ -89,10 +89,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               to={to}
               end={to === '/'}
               className={({ isActive }) =>
-                `flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                `flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                   isActive
                     ? 'bg-oxford-soft text-oxford dark:bg-indigo-950/70 dark:text-indigo-300'
-                    : 'text-stone-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800/70'
+                    : 'text-stone-600 hover:bg-stone-100 dark:text-slate-400 dark:hover:bg-slate-800/70'
                 }`
               }
             >
@@ -101,7 +101,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {label}
               </span>
               {to === '/' && dueCount > 0 && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-oxford text-white font-semibold">
+                <span className="rounded-full bg-oxford px-2 py-0.5 text-xs font-semibold text-white">
                   {dueCount > 99 ? '99+' : dueCount}
                 </span>
               )}
@@ -109,18 +109,22 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
 
-        <div className="pt-4 border-t border-stone-200/80 dark:border-slate-800 space-y-2">
+        <div className="space-y-2 border-t border-stone-200/80 pt-4 dark:border-slate-800">
           <button
             type="button"
             onClick={toggleCommuteQuietMode}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border transition ${
+            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium transition ${
               commuteQuietMode
-                ? 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300'
-                : 'bg-stone-50 border-stone-200 text-stone-600 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
+                ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                : 'border-stone-200 bg-stone-50 text-stone-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
             }`}
           >
             <span className="flex items-center gap-2">
-              {commuteQuietMode ? <VolumeX className="h-3.5 w-3.5" /> : <Headphones className="h-3.5 w-3.5" />}
+              {commuteQuietMode ? (
+                <VolumeX className="h-3.5 w-3.5" />
+              ) : (
+                <Headphones className="h-3.5 w-3.5" />
+              )}
               {commuteQuietMode ? 'Quiet Mode ON' : 'Audio & Dictation'}
             </span>
           </button>
@@ -130,41 +134,47 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClick={() => {
               void handleManualSync();
             }}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800 transition"
+            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs text-stone-600 transition hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <span className="flex items-center gap-2 truncate">
               {user ? (
-                <Cloud className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <Cloud className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
               ) : (
-                <CloudOff className="h-3.5 w-3.5 text-stone-400 shrink-0" />
+                <CloudOff className="h-3.5 w-3.5 shrink-0 text-stone-400" />
               )}
               <span className="truncate">{user ? user.display_name : 'Guest (Offline)'}</span>
             </span>
-            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 shrink-0 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+            />
           </button>
         </div>
       </aside>
 
       {/* Mobile Top Bar */}
-      <header className="md:hidden sticky top-0 z-20 flex items-center justify-between px-4 py-3 pt-safe bg-paper/90 dark:bg-slate-950/90 backdrop-blur border-b border-stone-200/70 dark:border-slate-800">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200/70 bg-paper/90 px-4 py-3 pt-safe backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/90">
         <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-lg bg-oxford text-white flex items-center justify-center font-bold text-xs">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-oxford text-xs font-bold text-white">
             E
           </div>
-          <span className="font-semibold text-sm tracking-tight">Enformesis</span>
+          <span className="text-sm font-semibold tracking-tight">Enformesis</span>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={toggleCommuteQuietMode}
             title="Toggle Commute / Quiet Mode"
-            className={`px-2.5 py-1 rounded-full text-xs font-medium flex items-center gap-1.5 border ${
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
               commuteQuietMode
-                ? 'bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-950/60 dark:border-amber-700 dark:text-amber-300'
-                : 'bg-white border-stone-200 text-stone-600 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300'
+                ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                : 'border-stone-200 bg-white text-stone-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
             }`}
           >
-            {commuteQuietMode ? <VolumeX className="h-3.5 w-3.5" /> : <Headphones className="h-3.5 w-3.5" />}
+            {commuteQuietMode ? (
+              <VolumeX className="h-3.5 w-3.5" />
+            ) : (
+              <Headphones className="h-3.5 w-3.5" />
+            )}
             <span>{commuteQuietMode ? 'Quiet' : 'Audio'}</span>
           </button>
           <button
@@ -173,21 +183,23 @@ export function AppShell({ children }: { children: ReactNode }) {
               void handleManualSync();
             }}
             aria-label="Sync now"
-            className="p-1.5 rounded-full border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-stone-600 dark:text-slate-300"
+            className="rounded-full border border-stone-200 bg-white p-1.5 text-stone-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+            />
           </button>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 pb-24 md:pb-8">
-        <div className="max-w-3xl mx-auto px-4 py-5 md:py-8">{children}</div>
+      <main className="min-w-0 flex-1 pb-24 md:pb-8">
+        <div className="mx-auto max-w-3xl px-4 py-5 md:py-8">{children}</div>
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-stone-200 dark:border-slate-800 pb-safe">
-        <div className="grid grid-cols-5 max-w-lg mx-auto">
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white/95 pb-safe backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="mx-auto grid max-w-lg grid-cols-5">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -201,10 +213,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }`
               }
             >
-              <Icon className="h-5 w-5 mb-0.5" />
+              <Icon className="mb-0.5 h-5 w-5" />
               <span>{label}</span>
               {to === '/' && dueCount > 0 && (
-                <span className="absolute top-1.5 right-3 min-w-[18px] h-[18px] px-1 rounded-full bg-oxford text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-1.5 right-3 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-oxford px-1 text-[10px] font-bold text-white">
                   {dueCount > 99 ? '99' : dueCount}
                 </span>
               )}
@@ -215,7 +227,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Toast */}
       {toastMessage && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 z-50 px-4 py-2.5 rounded-xl bg-ink dark:bg-slate-800 text-paper text-xs font-medium shadow-lg border border-stone-700/40">
+        <div className="fixed right-4 bottom-20 z-50 rounded-xl border border-stone-700/40 bg-ink px-4 py-2.5 text-xs font-medium text-paper shadow-lg md:bottom-6 dark:bg-slate-800">
           {toastMessage}
         </div>
       )}

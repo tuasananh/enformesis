@@ -38,7 +38,7 @@ async function main() {
       const headword = word.toLowerCase();
       const senses = JSON.stringify([{ pos: entry.pos || 'other', vi: entry.glosses.slice(0, 5) }]);
       out.write(
-        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, senses_json, freq_rank, updated_at) VALUES (${sqlEscape(headword)}, ${sqlEscape(word)}, ${entry.ipa ? sqlEscape(entry.ipa) : 'NULL'}, ${sqlEscape(senses)}, NULL, ${now});\n`
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, senses_json, freq_rank, updated_at) VALUES (${sqlEscape(headword)}, ${sqlEscape(word)}, ${entry.ipa ? sqlEscape(entry.ipa) : 'NULL'}, ${sqlEscape(senses)}, NULL, ${now});\n`,
       );
       count++;
     } catch {

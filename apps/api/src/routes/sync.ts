@@ -211,7 +211,7 @@ async function upsertMistake(
   userId: string,
   m: MistakeEntry,
   seq: number,
-  serverNow: number
+  serverNow: number,
 ): Promise<MistakeEntry | null> {
   const clampedTs = clampClientTs(m.client_updated_at, serverNow);
   const existing = await db
@@ -237,7 +237,7 @@ async function upsertMistake(
           trap_note = ?, audio_ref = ?, media_timestamp_sec = ?, source_site = ?, source_title = ?,
           source_canonical_id = ?, source_url = ?, tags_json = ?, resolved_at = ?,
           deleted_at = ?, client_updated_at = ?, sync_seq = ?
-         WHERE user_id = ? AND id = ?`
+         WHERE user_id = ? AND id = ?`,
       )
       .bind(
         m.skill,
@@ -261,7 +261,7 @@ async function upsertMistake(
         Math.max(existingRow.client_updated_at, clampedTs),
         seq,
         userId,
-        m.id
+        m.id,
       )
       .run();
     return null;
@@ -275,7 +275,7 @@ async function upsertMistake(
         trap_note, audio_ref, media_timestamp_sec, source_site, source_title,
         source_canonical_id, source_url, tags_json, resolved_at,
         deleted_at, client_updated_at, sync_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       m.id,
@@ -299,7 +299,7 @@ async function upsertMistake(
       m.resolved_at,
       m.deleted_at,
       clampedTs,
-      seq
+      seq,
     )
     .run();
   return null;
@@ -311,10 +311,12 @@ async function upsertVocabEntry(
   v: VocabEntry,
   seq: number,
   serverNow: number,
-  idRemap: Record<string, string>
+  idRemap: Record<string, string>,
 ): Promise<{ canonicalId: string; conflict: VocabEntry | null }> {
   const clampedTs = clampClientTs(v.client_updated_at, serverNow);
-  const resolvedMistakeId = v.source_mistake_id ? (idRemap[v.source_mistake_id] ?? v.source_mistake_id) : null;
+  const resolvedMistakeId = v.source_mistake_id
+    ? (idRemap[v.source_mistake_id] ?? v.source_mistake_id)
+    : null;
 
   const existingById = await db
     .prepare('SELECT * FROM vocab_entries WHERE user_id = ? AND id = ?')
@@ -340,7 +342,7 @@ async function upsertVocabEntry(
             cloze_surface_form = ?, source_site = ?, source_title = ?, source_canonical_id = ?,
             source_url = ?, media_timestamp_sec = ?, collocations_json = ?, tags_json = ?,
             source_pack_id = ?, source_pack_item_id = ?, deleted_at = ?, client_updated_at = ?, sync_seq = ?
-           WHERE user_id = ? AND id = ?`
+           WHERE user_id = ? AND id = ?`,
         )
         .bind(
           resolvedMistakeId,
@@ -372,7 +374,7 @@ async function upsertVocabEntry(
           Math.max(existing.client_updated_at, clampedTs),
           seq,
           userId,
-          v.id
+          v.id,
         ),
     ];
 
@@ -382,9 +384,9 @@ async function upsertVocabEntry(
         db
           .prepare(
             `UPDATE cards SET deleted_at = CASE WHEN deleted_at = 0 THEN ? ELSE deleted_at END, sync_seq = ?
-             WHERE user_id = ? AND entry_id = ? AND deleted_at = 0`
+             WHERE user_id = ? AND entry_id = ? AND deleted_at = 0`,
           )
-          .bind(finalDeleted, seq, userId, v.id)
+          .bind(finalDeleted, seq, userId, v.id),
       );
     }
 
@@ -397,7 +399,7 @@ async function upsertVocabEntry(
     const semMatch = await db
       .prepare(
         `SELECT * FROM vocab_entries
-         WHERE user_id = ? AND normalized_key = ? AND sense_key = ? AND context_hash = ? AND deleted_at = 0`
+         WHERE user_id = ? AND normalized_key = ? AND sense_key = ? AND context_hash = ? AND deleted_at = 0`,
       )
       .bind(userId, v.normalized_key, v.sense_key, v.context_hash)
       .first<Record<string, unknown>>();
@@ -407,7 +409,7 @@ async function upsertVocabEntry(
       idRemap[v.id] = canonical.id;
       const mergedTags = Array.from(new Set([...canonical.tags, ...v.tags])).slice(0, 20);
       const mergedCollocations = Array.from(
-        new Set([...canonical.collocations, ...v.collocations])
+        new Set([...canonical.collocations, ...v.collocations]),
       ).slice(0, 20);
       await db
         .prepare(
@@ -416,7 +418,7 @@ async function upsertVocabEntry(
             vi_meaning = CASE WHEN length(vi_meaning) = 0 THEN ? ELSE vi_meaning END,
             source_mistake_id = COALESCE(source_mistake_id, ?),
             collocations_json = ?, tags_json = ?, sync_seq = ?
-           WHERE user_id = ? AND id = ?`
+           WHERE user_id = ? AND id = ?`,
         )
         .bind(
           v.en_meaning,
@@ -426,7 +428,7 @@ async function upsertVocabEntry(
           JSON.stringify(mergedTags),
           seq,
           userId,
-          canonical.id
+          canonical.id,
         )
         .run();
       return { canonicalId: canonical.id, conflict: canonical };
@@ -441,7 +443,7 @@ async function upsertVocabEntry(
         context_sentence, cloze_surface_form, source_site, source_title, source_canonical_id,
         source_url, media_timestamp_sec, collocations_json, tags_json, source_pack_id,
         source_pack_item_id, deleted_at, client_updated_at, sync_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       v.id,
@@ -473,7 +475,7 @@ async function upsertVocabEntry(
       v.source_pack_item_id,
       v.deleted_at,
       clampedTs,
-      seq
+      seq,
     )
     .run();
 
@@ -486,10 +488,12 @@ async function upsertParaphrasePair(
   p: ParaphrasePair,
   seq: number,
   serverNow: number,
-  idRemap: Record<string, string>
+  idRemap: Record<string, string>,
 ): Promise<{ canonicalId: string; conflict: ParaphrasePair | null }> {
   const clampedTs = clampClientTs(p.client_updated_at, serverNow);
-  const resolvedMistakeId = p.source_mistake_id ? (idRemap[p.source_mistake_id] ?? p.source_mistake_id) : null;
+  const resolvedMistakeId = p.source_mistake_id
+    ? (idRemap[p.source_mistake_id] ?? p.source_mistake_id)
+    : null;
 
   const existingById = await db
     .prepare('SELECT * FROM paraphrase_pairs WHERE user_id = ? AND id = ?')
@@ -513,7 +517,7 @@ async function upsertParaphrasePair(
             passage_context = ?, question_context = ?, source_site = ?, source_title = ?,
             source_canonical_id = ?, source_url = ?, note = ?, tags_json = ?,
             source_pack_id = ?, source_pack_item_id = ?, deleted_at = ?, client_updated_at = ?, sync_seq = ?
-           WHERE user_id = ? AND id = ?`
+           WHERE user_id = ? AND id = ?`,
         )
         .bind(
           resolvedMistakeId,
@@ -535,7 +539,7 @@ async function upsertParaphrasePair(
           Math.max(existing.client_updated_at, clampedTs),
           seq,
           userId,
-          p.id
+          p.id,
         ),
     ];
     if (finalDeleted > 0) {
@@ -543,9 +547,9 @@ async function upsertParaphrasePair(
         db
           .prepare(
             `UPDATE cards SET deleted_at = CASE WHEN deleted_at = 0 THEN ? ELSE deleted_at END, sync_seq = ?
-             WHERE user_id = ? AND paraphrase_id = ? AND deleted_at = 0`
+             WHERE user_id = ? AND paraphrase_id = ? AND deleted_at = 0`,
           )
-          .bind(finalDeleted, seq, userId, p.id)
+          .bind(finalDeleted, seq, userId, p.id),
       );
     }
     await db.batch(stmts);
@@ -556,7 +560,7 @@ async function upsertParaphrasePair(
     const semMatch = await db
       .prepare(
         `SELECT * FROM paraphrase_pairs
-         WHERE user_id = ? AND pair_hash = ? AND source_canonical_id = ? AND deleted_at = 0`
+         WHERE user_id = ? AND pair_hash = ? AND source_canonical_id = ? AND deleted_at = 0`,
       )
       .bind(userId, p.pair_hash, p.source_canonical_id)
       .first<Record<string, unknown>>();
@@ -575,7 +579,7 @@ async function upsertParaphrasePair(
         passage_context, question_context, source_site, source_title, source_canonical_id,
         source_url, note, tags_json, source_pack_id, source_pack_item_id,
         deleted_at, client_updated_at, sync_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       p.id,
@@ -597,7 +601,7 @@ async function upsertParaphrasePair(
       p.source_pack_item_id,
       p.deleted_at,
       clampedTs,
-      seq
+      seq,
     )
     .run();
 
@@ -611,7 +615,7 @@ async function upsertCard(
   seq: number,
   serverNow: number,
   idRemap: Record<string, string>,
-  preserveExistingOnConflict: boolean = false
+  preserveExistingOnConflict: boolean = false,
 ): Promise<{ canonicalId: string; conflict: StudyCard | null }> {
   const clampedTs = clampClientTs(c.client_updated_at, serverNow);
   const clampedFlagsTs = clampClientTs(c.flags_updated_at, serverNow);
@@ -645,13 +649,13 @@ async function upsertCard(
     const semRow = entryId
       ? await db
           .prepare(
-            `SELECT * FROM cards WHERE user_id = ? AND entry_id = ? AND card_type = ? AND card_variant = ? AND deleted_at = 0`
+            `SELECT * FROM cards WHERE user_id = ? AND entry_id = ? AND card_type = ? AND card_variant = ? AND deleted_at = 0`,
           )
           .bind(userId, entryId, c.card_type, c.card_variant)
           .first<Record<string, unknown>>()
       : await db
           .prepare(
-            `SELECT * FROM cards WHERE user_id = ? AND paraphrase_id = ? AND card_type = ? AND card_variant = ? AND deleted_at = 0`
+            `SELECT * FROM cards WHERE user_id = ? AND paraphrase_id = ? AND card_type = ? AND card_variant = ? AND deleted_at = 0`,
           )
           .bind(userId, paraphraseId, c.card_type, c.card_variant)
           .first<Record<string, unknown>>();
@@ -692,7 +696,7 @@ async function upsertCard(
           fsrs_scheduled_days = ?, fsrs_learning_steps = ?, fsrs_reps = ?, fsrs_lapses = ?,
           fsrs_due_at = ?, fsrs_last_review_at = ?, last_review_log_id = ?,
           suspended = ?, flags_updated_at = ?, deleted_at = ?, client_updated_at = ?, sync_seq = ?
-         WHERE user_id = ? AND id = ?`
+         WHERE user_id = ? AND id = ?`,
       )
       .bind(
         fsrsSrc.fsrs_state,
@@ -712,7 +716,7 @@ async function upsertCard(
         Math.max(existingRow.client_updated_at, clampedTs),
         seq,
         userId,
-        existingRow.id
+        existingRow.id,
       )
       .run();
 
@@ -735,7 +739,7 @@ async function upsertCard(
         fsrs_state, fsrs_stability, fsrs_difficulty, fsrs_elapsed_days, fsrs_scheduled_days,
         fsrs_learning_steps, fsrs_reps, fsrs_lapses, fsrs_due_at, fsrs_last_review_at,
         last_review_log_id, suspended, flags_updated_at, deleted_at, client_updated_at, sync_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       c.id,
@@ -759,7 +763,7 @@ async function upsertCard(
       clampedFlagsTs,
       finalDeleted,
       clampedTs,
-      seq
+      seq,
     )
     .run();
 
@@ -772,7 +776,7 @@ async function applyReviewLog(
   log: ReviewLog,
   seq: number,
   idRemap: Record<string, string>,
-  fsrsParams: FsrsParams
+  fsrsParams: FsrsParams,
 ): Promise<StudyCard | null> {
   const cardId = idRemap[log.card_id] ?? log.card_id;
   const cardRow = await db
@@ -797,7 +801,7 @@ async function applyReviewLog(
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         revoked_at = MAX(review_logs.revoked_at, excluded.revoked_at),
-        sync_seq = excluded.sync_seq`
+        sync_seq = excluded.sync_seq`,
     )
     .bind(
       log.id,
@@ -822,7 +826,7 @@ async function applyReviewLog(
       log.tz_offset_min,
       log.study_day,
       log.revoked_at,
-      seq
+      seq,
     )
     .run();
 
@@ -843,7 +847,7 @@ async function applyReviewLog(
   // Deterministically replay all active logs for this card using @enformesis/shared ts-fsrs
   const logsRes = await db
     .prepare(
-      `SELECT * FROM review_logs WHERE user_id = ? AND card_id = ? ORDER BY reviewed_at ASC, id ASC`
+      `SELECT * FROM review_logs WHERE user_id = ? AND card_id = ? ORDER BY reviewed_at ASC, id ASC`,
     )
     .bind(userId, cardId)
     .all<Record<string, unknown>>();
@@ -857,7 +861,7 @@ async function applyReviewLog(
         fsrs_state = ?, fsrs_stability = ?, fsrs_difficulty = ?, fsrs_elapsed_days = ?,
         fsrs_scheduled_days = ?, fsrs_learning_steps = ?, fsrs_reps = ?, fsrs_lapses = ?,
         fsrs_due_at = ?, fsrs_last_review_at = ?, last_review_log_id = ?, sync_seq = ?
-       WHERE user_id = ? AND id = ?`
+       WHERE user_id = ? AND id = ?`,
     )
     .bind(
       replayed.fsrs_state,
@@ -873,7 +877,7 @@ async function applyReviewLog(
       replayed.last_review_log_id,
       seq,
       userId,
-      cardId
+      cardId,
     )
     .run();
 
@@ -887,13 +891,16 @@ async function applyReviewLog(
 syncRoutes.get('/sync/pull', requireAuth, async (c) => {
   const auth = c.get('auth')!;
   const sinceSeq = Math.max(0, Number.parseInt(c.req.query('since_seq') || '0', 10) || 0);
-  const limit = Math.min(500, Math.max(1, Number.parseInt(c.req.query('limit') || '500', 10) || 500));
+  const limit = Math.min(
+    500,
+    Math.max(1, Number.parseInt(c.req.query('limit') || '500', 10) || 500),
+  );
   const serverTime = Date.now();
 
   const user = await c.env.USER_DB.prepare(
     `SELECT sync_seq, tombstone_horizon_seq, settings_sync_seq, timezone, day_start,
             fsrs_params_json, preferences_json, plan_tier, settings_updated_at
-     FROM users WHERE id = ? AND deleted_at = 0`
+     FROM users WHERE id = ? AND deleted_at = 0`,
   )
     .bind(auth.userId)
     .first<{
@@ -959,19 +966,19 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
   // Single atomic db.batch() snapshot bounded by sync_seq <= upperSeq
   const [mistakesRes, vocabRes, paraRes, cardsRes, logsRes] = await c.env.USER_DB.batch([
     c.env.USER_DB.prepare(
-      `SELECT * FROM mistakes WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`
+      `SELECT * FROM mistakes WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
     ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
     c.env.USER_DB.prepare(
-      `SELECT * FROM vocab_entries WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`
+      `SELECT * FROM vocab_entries WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
     ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
     c.env.USER_DB.prepare(
-      `SELECT * FROM paraphrase_pairs WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`
+      `SELECT * FROM paraphrase_pairs WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
     ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
     c.env.USER_DB.prepare(
-      `SELECT * FROM cards WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`
+      `SELECT * FROM cards WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
     ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
     c.env.USER_DB.prepare(
-      `SELECT * FROM review_logs WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`
+      `SELECT * FROM review_logs WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
     ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
   ]);
 
@@ -1078,7 +1085,9 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
     card: 3,
     review_log: 4,
   };
-  const ordered = mutations.slice().sort((a, b) => (orderWeight[a.entity_type] ?? 9) - (orderWeight[b.entity_type] ?? 9));
+  const ordered = mutations
+    .slice()
+    .sort((a, b) => (orderWeight[a.entity_type] ?? 9) - (orderWeight[b.entity_type] ?? 9));
 
   const ackedMutationIds: string[] = [];
   const idRemap: Record<string, string> = {};
@@ -1096,7 +1105,7 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
         `UPDATE users SET
           timezone = ?, day_start = ?, fsrs_params_json = ?, preferences_json = ?,
           settings_updated_at = ?, settings_sync_seq = ?
-         WHERE id = ? AND settings_updated_at <= ?`
+         WHERE id = ? AND settings_updated_at <= ?`,
       )
         .bind(
           m.payload.timezone,
@@ -1106,7 +1115,7 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
           clampedTs,
           seq,
           auth.userId,
-          clampedTs
+          clampedTs,
         )
         .run();
       ackedMutationIds.push(m.mutation_id);
@@ -1115,11 +1124,25 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
       if (conflict) conflicts.mistakes.push(conflict);
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'vocab_entry') {
-      const res = await upsertVocabEntry(c.env.USER_DB, auth.userId, m.payload, seq, serverTime, idRemap);
+      const res = await upsertVocabEntry(
+        c.env.USER_DB,
+        auth.userId,
+        m.payload,
+        seq,
+        serverTime,
+        idRemap,
+      );
       if (res.conflict) conflicts.vocab_entries.push(res.conflict);
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'paraphrase_pair') {
-      const res = await upsertParaphrasePair(c.env.USER_DB, auth.userId, m.payload, seq, serverTime, idRemap);
+      const res = await upsertParaphrasePair(
+        c.env.USER_DB,
+        auth.userId,
+        m.payload,
+        seq,
+        serverTime,
+        idRemap,
+      );
       if (res.conflict) conflicts.paraphrase_pairs.push(res.conflict);
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'card') {
@@ -1133,7 +1156,7 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
         m.payload,
         seq,
         idRemap,
-        fsrsParams
+        fsrsParams,
       );
       if (replayedCard) conflicts.cards.push(replayedCard);
       ackedMutationIds.push(m.mutation_id);
@@ -1165,7 +1188,7 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
 
   const idemKey = `migrate:${parsed.data.migrationId}`;
   const cached = await c.env.USER_DB.prepare(
-    'SELECT response_json FROM idempotency_keys WHERE user_id = ? AND idem_key = ?'
+    'SELECT response_json FROM idempotency_keys WHERE user_id = ? AND idem_key = ?',
   )
     .bind(auth.userId, idemKey)
     .first<{ response_json: string }>();
@@ -1208,7 +1231,7 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
 
   await c.env.USER_DB.prepare(
     `INSERT INTO idempotency_keys (user_id, idem_key, response_json, created_at)
-     VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`
+     VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
   )
     .bind(auth.userId, idemKey, JSON.stringify(resp), serverTime)
     .run();
@@ -1226,7 +1249,7 @@ syncRoutes.post('/capture', requireAuth, async (c) => {
   const idemHeader = c.req.header('idempotency-key')?.trim();
   if (idemHeader) {
     const cached = await c.env.USER_DB.prepare(
-      'SELECT response_json FROM idempotency_keys WHERE user_id = ? AND idem_key = ?'
+      'SELECT response_json FROM idempotency_keys WHERE user_id = ? AND idem_key = ?',
     )
       .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`)
       .first<{ response_json: string }>();
@@ -1253,7 +1276,7 @@ syncRoutes.post('/capture', requireAuth, async (c) => {
       data.entry,
       seq,
       serverTime,
-      idRemap
+      idRemap,
     );
     for (const card of data.cards) {
       await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
@@ -1262,7 +1285,7 @@ syncRoutes.post('/capture', requireAuth, async (c) => {
     if (idemHeader) {
       await c.env.USER_DB.prepare(
         `INSERT INTO idempotency_keys (user_id, idem_key, response_json, created_at)
-         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       )
         .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`, JSON.stringify(resp), serverTime)
         .run();
@@ -1277,7 +1300,7 @@ syncRoutes.post('/capture', requireAuth, async (c) => {
       data.pair,
       seq,
       serverTime,
-      idRemap
+      idRemap,
     );
     for (const card of data.cards) {
       await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
@@ -1286,7 +1309,7 @@ syncRoutes.post('/capture', requireAuth, async (c) => {
     if (idemHeader) {
       await c.env.USER_DB.prepare(
         `INSERT INTO idempotency_keys (user_id, idem_key, response_json, created_at)
-         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       )
         .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`, JSON.stringify(resp), serverTime)
         .run();
@@ -1306,7 +1329,7 @@ syncRoutes.post('/capture', requireAuth, async (c) => {
       data.paraphrase_pair,
       seq,
       serverTime,
-      idRemap
+      idRemap,
     );
   }
   for (const card of data.cards) {
@@ -1317,7 +1340,7 @@ syncRoutes.post('/capture', requireAuth, async (c) => {
   if (idemHeader) {
     await c.env.USER_DB.prepare(
       `INSERT INTO idempotency_keys (user_id, idem_key, response_json, created_at)
-       VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`
+       VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
     )
       .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`, JSON.stringify(resp), serverTime)
       .run();

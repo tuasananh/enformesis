@@ -60,7 +60,7 @@ async function fetchFreeDictionary(term: string): Promise<{
   try {
     const res = await fetch(
       `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(term)}`,
-      { headers: { accept: 'application/json' } }
+      { headers: { accept: 'application/json' } },
     );
     if (!res.ok) return null;
     const data = (await res.json()) as FreeDictApiEntry[];
@@ -150,7 +150,8 @@ lookupRoutes.get('/', async (c) => {
   const skipExternal = c.req.query('offline_only') === '1';
 
   // Edge Cache check (available in Cloudflare Workers runtime)
-  const edgeCache = typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
+  const edgeCache =
+    typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheUrl = new URL(c.req.url);
   cacheUrl.search = `?k=${encodeURIComponent(cacheKey)}`;
   const edgeCacheReq = new Request(cacheUrl.toString(), { method: 'GET' });
@@ -164,7 +165,7 @@ lookupRoutes.get('/', async (c) => {
   const now = Date.now();
   const cachedRow = await c.env.DICT_DB.prepare(
     `SELECT cache_key, lemma, display_term, entries_json, collocations_json, ielts_synonyms_json, source_tier, status, expires_at
-     FROM word_cache WHERE cache_key = ?`
+     FROM word_cache WHERE cache_key = ?`,
   )
     .bind(cacheKey)
     .first<{
@@ -201,7 +202,7 @@ lookupRoutes.get('/', async (c) => {
 
   // Step 1: Resolve inflection -> lemma via DICT_DB.lemma_inflections (1 read)
   const inflectionRow = await c.env.DICT_DB.prepare(
-    'SELECT lemma FROM lemma_inflections WHERE inflection = ?'
+    'SELECT lemma FROM lemma_inflections WHERE inflection = ?',
   )
     .bind(lower)
     .first<{ lemma: string }>();
@@ -214,7 +215,7 @@ lookupRoutes.get('/', async (c) => {
   // Step 2: Query en_vi_dict via indexed PK IN (...) (never LIKE!)
   const placeholders = candidates.map(() => '?').join(', ');
   const enViResult = await c.env.DICT_DB.prepare(
-    `SELECT headword, display_word, ipa, senses_json FROM en_vi_dict WHERE headword IN (${placeholders}) LIMIT 1`
+    `SELECT headword, display_word, ipa, senses_json FROM en_vi_dict WHERE headword IN (${placeholders}) LIMIT 1`,
   )
     .bind(...candidates)
     .first<{ headword: string; display_word: string; ipa: string | null; senses_json: string }>();
@@ -228,9 +229,7 @@ lookupRoutes.get('/', async (c) => {
   const mergedEntries: LookupPosEntry[] = [];
   if (freeDict && freeDict.entries.length > 0) {
     for (const entry of freeDict.entries) {
-      const matchingVi = enViSenses.find(
-        (s) => s.pos.toLowerCase() === entry.pos.toLowerCase()
-      );
+      const matchingVi = enViSenses.find((s) => s.pos.toLowerCase() === entry.pos.toLowerCase());
       const fallbackVi = !matchingVi && enViSenses.length === 1 ? enViSenses[0] : undefined;
       mergedEntries.push({
         ...entry,
@@ -290,7 +289,7 @@ lookupRoutes.get('/', async (c) => {
        source_tier = excluded.source_tier,
        status = excluded.status,
        expires_at = excluded.expires_at,
-       updated_at = excluded.updated_at`
+       updated_at = excluded.updated_at`,
   )
     .bind(
       cacheKey,
@@ -301,7 +300,7 @@ lookupRoutes.get('/', async (c) => {
       sourceTier,
       status,
       expiresAt,
-      now
+      now,
     )
     .run();
 
@@ -331,7 +330,7 @@ async function reserveAiQuota(
   userId: string,
   userCap: number,
   globalCap: number,
-  now: number
+  now: number,
 ): Promise<{ allowed: true } | { allowed: false; reason: 'user_cap' | 'global_cap' }> {
   const userScope = `user:${userId}`;
 
@@ -344,7 +343,7 @@ async function reserveAiQuota(
          count = count + 1,
          updated_at = excluded.updated_at
        WHERE count < ?
-       RETURNING count`
+       RETURNING count`,
     )
     .bind(dayPt, userScope, now, userCap)
     .first<{ count: number }>();
@@ -362,7 +361,7 @@ async function reserveAiQuota(
          count = count + 1,
          updated_at = excluded.updated_at
        WHERE count < ?
-       RETURNING count`
+       RETURNING count`,
     )
     .bind(dayPt, now, globalCap)
     .first<{ count: number }>();
@@ -372,7 +371,7 @@ async function reserveAiQuota(
     await db
       .prepare(
         `UPDATE ai_usage_daily SET count = MAX(0, count - 1), updated_at = ?
-         WHERE day_pt = ? AND scope_key = ?`
+         WHERE day_pt = ? AND scope_key = ?`,
       )
       .bind(now, dayPt, userScope)
       .run();
@@ -385,7 +384,7 @@ async function reserveAiQuota(
 async function callGeminiEnrich(
   apiKey: string,
   term: string,
-  contextSentence: string
+  contextSentence: string,
 ): Promise<Omit<EnrichResponse, 'cached'>> {
   const prompt = [
     'You are an IELTS Band 8.0 vocabulary tutor for Vietnamese learners.',
@@ -409,7 +408,7 @@ async function callGeminiEnrich(
           maxOutputTokens: 350,
         },
       }),
-    }
+    },
   );
 
   if (!res.ok) {
@@ -458,7 +457,7 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
   // Check shared context_enrich_cache first (skip writing if BYOK, but reading cache is safe & free)
   if (!byokKey) {
     const cached = await c.env.DICT_DB.prepare(
-      `SELECT enrichment_json FROM context_enrich_cache WHERE normalized_key = ? AND context_hash = ?`
+      `SELECT enrichment_json FROM context_enrich_cache WHERE normalized_key = ? AND context_hash = ?`,
     )
       .bind(normalizedKey, contextHash)
       .first<{ enrichment_json: string }>();
@@ -474,9 +473,10 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
     return c.json(
       {
         error: 'gemini_not_configured',
-        message: 'Provide your own free Gemini API key in Settings or configure GEMINI_API_KEY on the server.',
+        message:
+          'Provide your own free Gemini API key in Settings or configure GEMINI_API_KEY on the server.',
       },
-      503
+      503,
     );
   }
 
@@ -484,7 +484,14 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
   if (!byokKey) {
     const userCap = Number(c.env.DAILY_GEMINI_USER_CAP || '20');
     const globalCap = Number(c.env.DAILY_GEMINI_GLOBAL_CAP || '400');
-    const quota = await reserveAiQuota(c.env.USER_DB, getDayPt(now), auth.userId, userCap, globalCap, now);
+    const quota = await reserveAiQuota(
+      c.env.USER_DB,
+      getDayPt(now),
+      auth.userId,
+      userCap,
+      globalCap,
+      now,
+    );
     if (!quota.allowed) {
       return c.json(
         {
@@ -495,7 +502,7 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
               ? 'Daily free AI enrichment quota reached. Add your own free Gemini key in Settings for unlimited use.'
               : 'Server daily free-tier AI cap reached to protect zero-burn budget. Try again tomorrow or use BYOK.',
         },
-        429
+        429,
       );
     }
   }
@@ -510,7 +517,7 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
         await c.env.DICT_DB.prepare(
           `INSERT INTO context_enrich_cache (normalized_key, context_hash, inferred_pos, enrichment_json, schema_version, created_at)
            VALUES (?, ?, ?, ?, 1, ?)
-           ON CONFLICT(normalized_key, context_hash) DO NOTHING`
+           ON CONFLICT(normalized_key, context_hash) DO NOTHING`,
         )
           .bind(normalizedKey, contextHash, enriched.inferred_pos, serialized, now)
           .run();
@@ -524,7 +531,7 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
         error: 'enrichment_failed',
         message: err instanceof Error ? err.message : 'Upstream AI error',
       },
-      502
+      502,
     );
   }
 });

@@ -58,14 +58,14 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
     encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
-    ['sign', 'verify']
+    ['sign', 'verify'],
   );
 }
 
 export async function signAccessJwt(
   payload: Omit<AccessTokenPayload, 'iss' | 'aud' | 'iat' | 'exp'>,
   secret: string,
-  ttlSeconds: number = 900
+  ttlSeconds: number = 900,
 ): Promise<string> {
   const nowSec = Math.floor(Date.now() / 1000);
   const fullPayload: AccessTokenPayload = {
@@ -85,7 +85,7 @@ export async function signAccessJwt(
 
 export async function verifyAccessJwt(
   token: string,
-  secret: string
+  secret: string,
 ): Promise<AccessTokenPayload | null> {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -97,10 +97,12 @@ export async function verifyAccessJwt(
       'HMAC',
       key,
       sigBytes,
-      encoder.encode(`${headerB64}.${payloadB64}`)
+      encoder.encode(`${headerB64}.${payloadB64}`),
     );
     if (!ok) return null;
-    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadB64))) as AccessTokenPayload;
+    const payload = JSON.parse(
+      new TextDecoder().decode(base64UrlDecode(payloadB64)),
+    ) as AccessTokenPayload;
     const nowSec = Math.floor(Date.now() / 1000);
     if (
       payload.iss !== 'enformesis' ||

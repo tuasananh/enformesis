@@ -84,12 +84,15 @@ export function ReviewPage() {
           .where('[user_id+deleted_at+suspended+fsrs_due_at]')
           .between([userId, 0, 0, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER], true, true)
           .count(),
-      [userId]
+      [userId],
     ) ?? 0;
 
   // Bounded Dexie compound index query (deleted_at = 0, suspended = 0, ordered by fsrs_due_at ASC).
   // Observing up to MAX_SAFE_INTEGER ensures newly created cards at future timestamps trigger liveQuery immediately.
-  const dueState = useLiveQuery(async (): Promise<{ totalDue: number; items: HydratedReviewCard[] }> => {
+  const dueState = useLiveQuery(async (): Promise<{
+    totalDue: number;
+    items: HydratedReviewCard[];
+  }> => {
     const now = Date.now();
     const rawActive = await db.cards
       .where('[user_id+deleted_at+suspended+fsrs_due_at]')
@@ -98,7 +101,7 @@ export function ReviewPage() {
       .toArray();
 
     const filtered = rawActive.filter(
-      (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation')
+      (c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation'),
     );
 
     // Hydrate only active + 5-card lookahead to keep mobile memory light
@@ -124,7 +127,7 @@ export function ReviewPage() {
         ? otherPairs
             .filter((p) => p.id !== paraphrase.id)
             .map((p) =>
-              card.card_variant === 'passage_to_question' ? p.question_phrase : p.passage_phrase
+              card.card_variant === 'passage_to_question' ? p.question_phrase : p.passage_phrase,
             )
         : undefined;
       if (vocab || paraphrase) {
@@ -136,7 +139,8 @@ export function ReviewPage() {
 
   const activeItem = dueState?.items[0];
   const activeCardId = activeItem?.card.id ?? null;
-  const revealed = activeCardId !== null && revealState.cardId === activeCardId && revealState.revealed;
+  const revealed =
+    activeCardId !== null && revealState.cardId === activeCardId && revealState.revealed;
   const typedAnswer =
     activeCardId !== null && revealState.cardId === activeCardId ? revealState.typedAnswer : null;
 
@@ -147,7 +151,7 @@ export function ReviewPage() {
     return previewNextIntervals(
       activeItem.card,
       nowMs,
-      syncMeta?.fsrsParams ?? DEFAULT_FSRS_PARAMS
+      syncMeta?.fsrsParams ?? DEFAULT_FSRS_PARAMS,
     );
   }, [activeItem, nowMs, syncMeta]);
 
@@ -167,7 +171,7 @@ export function ReviewPage() {
       setSessionReviewed((c) => c + 1);
       scheduleDebouncedSync(userId);
     },
-    [activeItem, typedAnswer, userId]
+    [activeItem, typedAnswer, userId],
   );
 
   const handleUndo = useCallback(async () => {
@@ -193,7 +197,7 @@ export function ReviewPage() {
           .where('[user_id+deleted_at+suspended+fsrs_due_at]')
           .between([userId, 0, 1, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER], true, true)
           .count(),
-      [userId]
+      [userId],
     ) ?? 0;
 
   // Desktop keyboard shortcuts: Space to flip, 1-4 to rate, R to replay audio, Cmd/Ctrl+Z to undo
@@ -266,10 +270,10 @@ export function ReviewPage() {
           <button
             type="button"
             onClick={toggleShowVietnamese}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
               showVietnamese
-                ? 'bg-indigo-50 border-indigo-200 text-oxford dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-300'
-                : 'bg-white border-stone-200 text-stone-600 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300'
+                ? 'border-indigo-200 bg-indigo-50 text-oxford dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : 'border-stone-200 bg-white text-stone-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
             }`}
           >
             <Languages className="h-3.5 w-3.5" />
@@ -280,7 +284,7 @@ export function ReviewPage() {
             <button
               type="button"
               onClick={() => void handleUndo()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-200 hover:bg-stone-50 transition"
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Undo
@@ -291,7 +295,7 @@ export function ReviewPage() {
             <button
               type="button"
               onClick={() => void handleUnsuspendAll()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 transition"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
             >
               Restore {suspendedCount} Suspended
             </button>
@@ -301,13 +305,13 @@ export function ReviewPage() {
 
       {/* Active Review Card */}
       {activeItem ? (
-        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 shadow-sm p-6 sm:p-8">
-          <div className="flex justify-end mb-2">
+        <div className="rounded-3xl border border-stone-200/80 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-2 flex justify-end">
             <button
               type="button"
               onClick={() => void handleSuspend()}
               title="Suspend this card"
-              className="inline-flex items-center gap-1 text-[11px] text-stone-400 hover:text-stone-600 dark:hover:text-slate-300 transition"
+              className="inline-flex items-center gap-1 text-[11px] text-stone-400 transition hover:text-stone-600 dark:hover:text-slate-300"
             >
               <PauseCircle className="h-3.5 w-3.5" />
               Suspend
@@ -339,13 +343,15 @@ export function ReviewPage() {
                 }
                 className={
                   activeItem.card.card_type === 'paraphrase'
-                    ? 'w-full py-2.5 rounded-2xl border border-stone-200 dark:border-slate-700 text-stone-500 dark:text-slate-400 hover:bg-stone-50 dark:hover:bg-slate-800 font-medium text-xs flex items-center justify-center gap-1.5 transition'
-                    : 'w-full py-3.5 rounded-2xl bg-oxford hover:bg-indigo-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.99]'
+                    ? 'flex w-full items-center justify-center gap-1.5 rounded-2xl border border-stone-200 py-2.5 text-xs font-medium text-stone-500 transition hover:bg-stone-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800'
+                    : 'flex w-full items-center justify-center gap-2 rounded-2xl bg-oxford py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800 active:scale-[0.99]'
                 }
               >
                 <Eye className="h-4 w-4" />
-                {activeItem.card.card_type === 'paraphrase' ? 'Skip & Reveal Answer' : 'Show Answer'}
-                <span className="hidden sm:inline text-xs opacity-70 font-normal">(Space)</span>
+                {activeItem.card.card_type === 'paraphrase'
+                  ? 'Skip & Reveal Answer'
+                  : 'Show Answer'}
+                <span className="hidden text-xs font-normal opacity-70 sm:inline">(Space)</span>
               </button>
             ) : (
               <div className="grid grid-cols-4 gap-2 sm:gap-3">
@@ -354,10 +360,10 @@ export function ReviewPage() {
                     key={r.value}
                     type="button"
                     onClick={() => void handleRate(r.value)}
-                    className={`flex flex-col items-center justify-center py-3 px-2 rounded-2xl border font-semibold transition active:scale-[0.97] ${r.style}`}
+                    className={`flex flex-col items-center justify-center rounded-2xl border px-2 py-3 font-semibold transition active:scale-[0.97] ${r.style}`}
                   >
                     <span className="text-sm">{r.label}</span>
-                    <span className="text-[11px] opacity-80 font-mono mt-0.5">
+                    <span className="mt-0.5 font-mono text-[11px] opacity-80">
                       {intervalPreviews?.[r.value] ?? ''}
                     </span>
                   </button>
@@ -367,14 +373,14 @@ export function ReviewPage() {
           </div>
         </div>
       ) : (
-        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-8 sm:p-12 text-center space-y-4">
-          <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
+        <div className="space-y-4 rounded-3xl border border-stone-200/80 bg-white p-8 text-center sm:p-12 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50">
             <CheckCircle2 className="h-6 w-6" />
           </div>
           <h2 className="text-xl font-bold">
             {totalCardCount === 0 ? 'Welcome to Enformesis' : 'All caught up for now!'}
           </h2>
-          <p className="text-sm text-stone-muted dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+          <p className="mx-auto max-w-md text-sm leading-relaxed text-stone-muted dark:text-slate-400">
             {totalCardCount === 0
               ? 'Save unlimited words from Study4, YouTube, or any article with 1 click — or load a starter IELTS Band 7.5 set to test all 4 FSRS card types right now.'
               : 'Every due card in your unlimited FSRS queue is scheduled right before you would forget it. Capture new words on Study4 or review your Vault.'}
@@ -384,7 +390,7 @@ export function ReviewPage() {
             <button
               type="button"
               onClick={() => void handleLoadStarter()}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-oxford hover:bg-indigo-800 text-white text-sm font-semibold shadow-sm transition"
+              className="inline-flex items-center gap-2 rounded-2xl bg-oxford px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800"
             >
               <Sparkles className="h-4 w-4" />
               Load Sample IELTS Band 7.5 Set

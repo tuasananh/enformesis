@@ -4,12 +4,7 @@ import {
   type SyncPullResponse,
   type SyncPushResponse,
 } from '@enformesis/shared';
-import {
-  db,
-  getOrCreateSyncMeta,
-  migrateGuestLocalRecords,
-  type EnformesisDB,
-} from '../db/dexie';
+import { db, getOrCreateSyncMeta, migrateGuestLocalRecords, type EnformesisDB } from '../db/dexie';
 
 let inFlightSync: Promise<void> | null = null;
 
@@ -28,7 +23,7 @@ async function fetchWithRefresh(input: string, init: RequestInit = {}): Promise<
 
 async function applyIdRemapLocally(
   database: EnformesisDB,
-  idRemap: Record<string, string>
+  idRemap: Record<string, string>,
 ): Promise<void> {
   const entries = Object.entries(idRemap);
   if (entries.length === 0) return;
@@ -48,14 +43,14 @@ async function applyIdRemapLocally(
           await database.review_logs.put({ ...l, card_id: newId });
         }
       }
-    }
+    },
   );
 }
 
 async function applyPullChanges(
   database: EnformesisDB,
   userId: string,
-  pull: SyncPullResponse
+  pull: SyncPullResponse,
 ): Promise<void> {
   await database.transaction(
     'rw',
@@ -92,7 +87,7 @@ async function applyPullChanges(
             }
           : {}),
       });
-    }
+    },
   );
 }
 
@@ -125,7 +120,12 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
     });
 
     if (!pushRes.ok) {
-      if (pushRes.status >= 400 && pushRes.status < 500 && pushRes.status !== 401 && pushRes.status !== 429) {
+      if (
+        pushRes.status >= 400 &&
+        pushRes.status < 500 &&
+        pushRes.status !== 401 &&
+        pushRes.status !== 429
+      ) {
         const errText = await pushRes.text().catch(() => `HTTP ${pushRes.status}`);
         for (const item of batch) {
           if (item.seq === undefined) continue;
@@ -164,16 +164,17 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
           await database.vocab_entries.bulkPut(pushData.conflicts.vocab_entries);
         if (pushData.conflicts.paraphrase_pairs.length)
           await database.paraphrase_pairs.bulkPut(pushData.conflicts.paraphrase_pairs);
-        if (pushData.conflicts.cards.length)
-          await database.cards.bulkPut(pushData.conflicts.cards);
-      }
+        if (pushData.conflicts.cards.length) await database.cards.bulkPut(pushData.conflicts.cards);
+      },
     );
   }
 
   // 2. Pull incremental deltas via monotonic sync_seq
   while (true) {
     const meta = await getOrCreateSyncMeta(userId, database);
-    const pullRes = await fetchWithRefresh(`/api/sync/pull?since_seq=${meta.lastSyncSeq}&limit=500`);
+    const pullRes = await fetchWithRefresh(
+      `/api/sync/pull?since_seq=${meta.lastSyncSeq}&limit=500`,
+    );
     if (!pullRes.ok) throw new Error(`sync_pull_${pullRes.status}`);
 
     const pullData = (await pullRes.json()) as SyncPullResponse;
@@ -193,10 +194,7 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
   }
 }
 
-export async function syncNow(
-  userId: string,
-  database: EnformesisDB = db
-): Promise<void> {
+export async function syncNow(userId: string, database: EnformesisDB = db): Promise<void> {
   if (userId === 'guest') return;
   if (inFlightSync) return inFlightSync;
 
@@ -222,7 +220,7 @@ export async function syncNow(
  */
 export async function runGuestToAccountMigration(
   realUserId: string,
-  database: EnformesisDB = db
+  database: EnformesisDB = db,
 ): Promise<void> {
   const payload = await migrateGuestLocalRecords(realUserId, database);
   const total =

@@ -49,7 +49,7 @@ function buildInflectionCandidates(word: string): string[] {
 export function extractClozeSurfaceForm(
   contextSentence: string,
   term: string,
-  lemma?: string | null
+  lemma?: string | null,
 ): string | null {
   const sentence = contextSentence.trim();
   if (!sentence) return null;
@@ -79,9 +79,11 @@ export interface ClozeRenderParts {
 export function renderClozeSentence(
   contextSentence: string,
   surfaceForm: string | null | undefined,
-  fallbackTerm?: string
+  fallbackTerm?: string,
 ): ClozeRenderParts | null {
-  const target = surfaceForm?.trim() || (fallbackTerm ? extractClozeSurfaceForm(contextSentence, fallbackTerm) : null);
+  const target =
+    surfaceForm?.trim() ||
+    (fallbackTerm ? extractClozeSurfaceForm(contextSentence, fallbackTerm) : null);
   if (!target) return null;
 
   const regex = new RegExp(`(?<![A-Za-z0-9])${escapeRegex(target)}(?![A-Za-z0-9])`, 'i');
@@ -99,7 +101,7 @@ export function renderClozeSentence(
 
 function makeBaseCard(
   userId: string,
-  nowMs: number
+  nowMs: number,
 ): Omit<StudyCard, 'id' | 'entry_id' | 'paraphrase_id' | 'card_type' | 'card_variant'> {
   return {
     user_id: userId,
@@ -128,10 +130,7 @@ function makeBaseCard(
  * 2. Context Cloze (when context_sentence contains a maskable surface form)
  * 3. Listening Dictation & Spelling (always for English terms <= 60 chars)
  */
-export function generateCardsForVocab(
-  entry: VocabEntry,
-  nowMs: number = Date.now()
-): StudyCard[] {
+export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.now()): StudyCard[] {
   const base = makeBaseCard(entry.user_id, nowMs);
   const cards: StudyCard[] = [
     {
@@ -178,7 +177,7 @@ export function generateCardsForVocab(
  */
 export function generateCardsForParaphrase(
   pair: ParaphrasePair,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
 ): StudyCard[] {
   const base = makeBaseCard(pair.user_id, nowMs);
   return [
@@ -209,7 +208,7 @@ export interface DueQueueFilterOptions {
 export function filterDueQueue(
   cards: readonly StudyCard[],
   nowMs: number = Date.now(),
-  options: DueQueueFilterOptions = {}
+  options: DueQueueFilterOptions = {},
 ): StudyCard[] {
   const allowedTypes = options.cardTypes ? new Set(options.cardTypes) : null;
   return cards

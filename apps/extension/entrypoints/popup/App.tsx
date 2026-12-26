@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { CaptureMessageResponse, LookupMessageResponse, StatusResponse } from '../../lib/messages';
+import type {
+  CaptureMessageResponse,
+  LookupMessageResponse,
+  StatusResponse,
+} from '../../lib/messages';
 import {
   DEFAULT_EXT_SETTINGS,
   writeSettings,
@@ -88,7 +92,7 @@ export function PopupApp() {
 
   const updateSetting = async <K extends keyof ExtensionSettings>(
     key: K,
-    value: ExtensionSettings[K]
+    value: ExtensionSettings[K],
   ) => {
     const next = await writeSettings({ [key]: value });
     setSettings(next);
@@ -160,7 +164,9 @@ export function PopupApp() {
             <button
               type="button"
               className="btn btn-sec"
-              onClick={() => chrome.tabs.create({ url: `${settings.pwaOrigin.replace(/\/+$/, '')}/pair` })}
+              onClick={() =>
+                chrome.tabs.create({ url: `${settings.pwaOrigin.replace(/\/+$/, '')}/pair` })
+              }
             >
               Get Pairing Code →
             </button>

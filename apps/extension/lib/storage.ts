@@ -43,10 +43,15 @@ const KEYS = {
 
 export async function readSettings(): Promise<ExtensionSettings> {
   const res = await chrome.storage.local.get(KEYS.settings);
-  return { ...DEFAULT_EXT_SETTINGS, ...(res[KEYS.settings] as Partial<ExtensionSettings> | undefined) };
+  return {
+    ...DEFAULT_EXT_SETTINGS,
+    ...(res[KEYS.settings] as Partial<ExtensionSettings> | undefined),
+  };
 }
 
-export async function writeSettings(partial: Partial<ExtensionSettings>): Promise<ExtensionSettings> {
+export async function writeSettings(
+  partial: Partial<ExtensionSettings>,
+): Promise<ExtensionSettings> {
   const next = { ...(await readSettings()), ...partial };
   await chrome.storage.local.set({ [KEYS.settings]: next });
   return next;

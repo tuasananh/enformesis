@@ -110,29 +110,29 @@ export function StatsPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-1.5 text-xs text-stone-500">
             <Flame className="h-3.5 w-3.5 text-amber-500" />
             Streak
           </div>
           <div className="mt-1 text-2xl font-bold">{stats.streak}d</div>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4">
+        <div className="rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-1.5 text-xs text-stone-500">
             <Target className="h-3.5 w-3.5 text-emerald-600" />
             90d Retention
           </div>
           <div className="mt-1 text-2xl font-bold">{stats.retention}%</div>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4">
+        <div className="rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-1.5 text-xs text-stone-500">
             <Layers className="h-3.5 w-3.5 text-oxford" />
             Total Cards
           </div>
           <div className="mt-1 text-2xl font-bold">{stats.totalCards}</div>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4">
+        <div className="rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-1.5 text-xs text-stone-500">
             <TrendingUp className="h-3.5 w-3.5 text-indigo-500" />
             Mastered (21d+)
@@ -142,26 +142,26 @@ export function StatsPage() {
       </div>
 
       {/* Mastery Breakdown */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-3">
+      <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-sm font-semibold">Card Maturity Distribution</h2>
         <div className="grid grid-cols-4 gap-2 text-center">
-          <div className="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60">
+          <div className="rounded-xl bg-stone-50 p-3 dark:bg-slate-800/60">
             <div className="text-lg font-bold">{stats.newCards}</div>
             <div className="text-[11px] text-stone-500">New</div>
           </div>
-          <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30">
+          <div className="rounded-xl bg-amber-50/70 p-3 dark:bg-amber-950/30">
             <div className="text-lg font-bold text-amber-800 dark:text-amber-300">
               {stats.learningCards}
             </div>
             <div className="text-[11px] text-amber-700/80 dark:text-amber-400">Learning</div>
           </div>
-          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30">
+          <div className="rounded-xl bg-indigo-50/70 p-3 dark:bg-indigo-950/30">
             <div className="text-lg font-bold text-oxford dark:text-indigo-300">
               {stats.reviewingCards}
             </div>
             <div className="text-[11px] text-indigo-700/80 dark:text-indigo-400">Review</div>
           </div>
-          <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
+          <div className="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/30">
             <div className="text-lg font-bold text-emerald-700 dark:text-emerald-300">
               {stats.masteredCards}
             </div>
@@ -171,7 +171,7 @@ export function StatsPage() {
       </div>
 
       {/* 6-Week Review Heatmap */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-3">
+      <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">6-Week Review Activity</h2>
           <span className="text-xs text-stone-500">{stats.totalReviews90d} reviews (90d)</span>
@@ -197,12 +197,12 @@ export function StatsPage() {
 
       {/* Weakest IELTS Question Types */}
       {stats.topMistakes.length > 0 && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-5 space-y-3">
+        <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <h2 className="text-sm font-semibold">Most Frequent Study4 Mistake Types</h2>
           <div className="space-y-2">
             {stats.topMistakes.map(([qt, count]) => (
               <div key={qt} className="flex items-center justify-between text-xs">
-                <span className="capitalize text-stone-700 dark:text-slate-300">
+                <span className="text-stone-700 capitalize dark:text-slate-300">
                   {qt.replace(/_/g, ' ')}
                 </span>
                 <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">

@@ -5,13 +5,16 @@ export const audioRoutes = new Hono<AppEnv>();
 
 const AUDIO_REF_PATTERN = /^(dict|tts):v1:(en-gb|en-us):(.{1,200})$/i;
 
-async function fetchDictionaryAudio(word: string, accent: 'en-gb' | 'en-us'): Promise<Response | null> {
+async function fetchDictionaryAudio(
+  word: string,
+  accent: 'en-gb' | 'en-us',
+): Promise<Response | null> {
   // Dictionary API only supports single words cleanly
   if (word.includes(' ') || word.length > 60) return null;
   try {
     const dictRes = await fetch(
       `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
-      { headers: { accept: 'application/json' } }
+      { headers: { accept: 'application/json' } },
     );
     if (!dictRes.ok) return null;
 
@@ -36,7 +39,10 @@ async function fetchDictionaryAudio(word: string, accent: 'en-gb' | 'en-us'): Pr
   }
 }
 
-async function fetchGoogleTtsAudio(text: string, accent: 'en-gb' | 'en-us'): Promise<Response | null> {
+async function fetchGoogleTtsAudio(
+  text: string,
+  accent: 'en-gb' | 'en-us',
+): Promise<Response | null> {
   const tl = accent === 'en-us' ? 'en-US' : 'en-GB';
   const params = new URLSearchParams({
     ie: 'UTF-8',
@@ -45,13 +51,16 @@ async function fetchGoogleTtsAudio(text: string, accent: 'en-gb' | 'en-us'): Pro
     client: 'tw-ob',
   });
   try {
-    const upstream = await fetch(`https://translate.google.com/translate_tts?${params.toString()}`, {
-      headers: {
-        'user-agent':
-          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        referer: 'https://translate.google.com/',
+    const upstream = await fetch(
+      `https://translate.google.com/translate_tts?${params.toString()}`,
+      {
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          referer: 'https://translate.google.com/',
+        },
       },
-    });
+    );
     if (!upstream.ok || !upstream.body) return null;
     return upstream;
   } catch {
@@ -63,7 +72,7 @@ async function serveAudio(
   reqUrl: string,
   kind: 'dict' | 'tts',
   accent: 'en-gb' | 'en-us',
-  text: string
+  text: string,
 ): Promise<Response> {
   const cleanText = text.trim();
   if (!cleanText || cleanText.length > 200) {

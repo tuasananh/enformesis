@@ -1,0 +1,9 @@
+dist/
+.output/
+.wxt/
+.wrangler/
+.turbo/
+coverage/
+node_modules/
+pnpm-lock.yaml
+*.tsbuildinfo
