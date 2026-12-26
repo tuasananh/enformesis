@@ -17,6 +17,7 @@ import {
   softDeleteMistakeOffline,
   softDeleteParaphraseOffline,
 } from '../db/dexie';
+import { formatQuestionType } from '../lib/labels';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync } from '../sync/syncEngine';
 
@@ -93,8 +94,8 @@ export function ParaphraseMistakePage() {
     setNote('');
     showToast(
       deduplicated
-        ? 'That Paraphrase Pair is already in your Vault.'
-        : 'Saved Paraphrase Pair + 2 directional FSRS cards!',
+        ? 'That Paraphrase Pair is already saved.'
+        : 'Saved paraphrase pair + 2 review cards!',
     );
     scheduleDebouncedSync(userId);
   };
@@ -174,7 +175,7 @@ export function ParaphraseMistakePage() {
       source_url: m.source_url,
       tags: [m.skill, m.question_type],
     });
-    showToast(`Created Dictation + Cloze cards for "${m.correct_answer}"!`);
+    showToast(`Added "${m.correct_answer}" to your review cards!`);
     scheduleDebouncedSync(userId);
   };
 
@@ -183,7 +184,7 @@ export function ParaphraseMistakePage() {
       <div>
         <h1 className="text-xl font-bold tracking-tight">IELTS Vault</h1>
         <p className="text-xs text-stone-muted dark:text-slate-400">
-          Band 6.5 → 8.0 Paraphrase Pairs &amp; Study4 Mistake Notebook
+          Paraphrase Pairs &amp; Mistake Notebook
         </p>
       </div>
 
@@ -199,7 +200,7 @@ export function ParaphraseMistakePage() {
             value="mistakes"
             className="rounded-xl py-2 text-xs font-semibold transition data-[state=active]:bg-white data-[state=active]:text-oxford data-[state=active]:shadow-xs dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-indigo-300"
           >
-            Mistake Traps ({mistakes?.length ?? 0})
+            Mistakes ({mistakes?.length ?? 0})
           </Tabs.Trigger>
         </Tabs.List>
 
@@ -211,7 +212,7 @@ export function ParaphraseMistakePage() {
             className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="text-xs font-semibold text-stone-600 dark:text-slate-300">
-              Add Passage ↔ Question Paraphrase Pair (auto-creates 2 directional cards)
+              Add Paraphrase Pair (creates 2 review cards)
             </div>
             <div className="grid gap-2.5 sm:grid-cols-2">
               <input
@@ -243,7 +244,7 @@ export function ParaphraseMistakePage() {
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Optional note (e.g. T/F/NG synonym trap)"
+                placeholder="Optional note (e.g. synonym in True / False / Not Given)"
                 className="flex-1 rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               />
               <button
@@ -307,7 +308,7 @@ export function ParaphraseMistakePage() {
             className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="text-xs font-semibold text-stone-600 dark:text-slate-300">
-              Log IELTS Listening / Reading Trap
+              Log a Listening or Reading Mistake
             </div>
             <div className="grid grid-cols-2 gap-2">
               <select
@@ -325,7 +326,7 @@ export function ParaphraseMistakePage() {
               >
                 {QUESTION_TYPE_VALUES.map((qt) => (
                   <option key={qt} value={qt}>
-                    {qt.replace(/_/g, ' ')}
+                    {formatQuestionType(qt)}
                   </option>
                 ))}
               </select>
@@ -387,14 +388,14 @@ export function ParaphraseMistakePage() {
                         {m.skill}
                       </span>
                       <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] text-stone-600 dark:bg-slate-800 dark:text-slate-300">
-                        {m.question_type.replace(/_/g, ' ')}
+                        {formatQuestionType(m.question_type)}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       {inSrs ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Already in SRS
+                          In Review
                         </span>
                       ) : (
                         <button
@@ -403,7 +404,7 @@ export function ParaphraseMistakePage() {
                           className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-oxford transition hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
                         >
                           <Sparkles className="h-3 w-3" />
-                          Turn into SRS Card
+                          Practice as Card
                         </button>
                       )}
                       <button
@@ -411,7 +412,7 @@ export function ParaphraseMistakePage() {
                         onClick={() => {
                           void (async () => {
                             await softDeleteMistakeOffline(m);
-                            showToast('Removed mistake trap.');
+                            showToast('Removed mistake.');
                             scheduleDebouncedSync(userId);
                           })();
                         }}

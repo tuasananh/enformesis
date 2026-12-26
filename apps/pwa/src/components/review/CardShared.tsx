@@ -7,6 +7,7 @@ import {
   type VocabEntry,
 } from '@enformesis/shared';
 import { playPronunciation } from '../../lib/audio';
+import { formatQuestionType } from '../../lib/labels';
 import { SafeExternalLink } from '../SafeExternalLink';
 
 export interface HydratedReviewCard {
@@ -149,7 +150,7 @@ export function VocabBackDetails({
       {vocab.collocations.length > 0 && (
         <div>
           <div className="mb-1.5 text-[11px] font-semibold tracking-wider text-stone-400 uppercase dark:text-slate-500">
-            IELTS Collocations
+            Common Phrases
           </div>
           <div className="flex flex-wrap gap-1.5">
             {vocab.collocations.map((col) => (
@@ -178,7 +179,7 @@ export function VocabBackDetails({
       {mistake && (
         <div className="space-y-1 rounded-xl border border-rose-200/70 bg-rose-50/80 p-3 text-xs dark:border-rose-900/60 dark:bg-rose-950/30">
           <div className="font-semibold text-rose-700 dark:text-rose-300">
-            Linked Study4 Trap ({mistake.question_type.replace(/_/g, ' ')})
+            From Your Mistakes ({formatQuestionType(mistake.question_type)})
           </div>
           {mistake.user_answer && (
             <div className="text-stone-600 dark:text-slate-300">

@@ -185,7 +185,7 @@ export function ReviewPage() {
       await undoReviewOffline(lastUndo.card, lastUndo.log);
       setLastUndo(null);
       setSessionReviewed((c) => Math.max(0, c - 1));
-      showToast('Review undone (exact FSRS state restored).');
+      showToast('Last review undone.');
       scheduleDebouncedSync(userId);
     } finally {
       actionInFlightRef.current = false;
@@ -203,7 +203,7 @@ export function ReviewPage() {
   const handleSuspend = async () => {
     if (!activeItem) return;
     await toggleSuspendCardOffline(activeItem.card);
-    showToast('Card suspended from review queue.');
+    showToast("Card paused — it won't appear in review.");
     scheduleDebouncedSync(userId);
   };
 
@@ -255,19 +255,19 @@ export function ReviewPage() {
     for (const c of suspended) {
       await toggleSuspendCardOffline(c);
     }
-    showToast(`Restored ${suspended.length} suspended card${suspended.length === 1 ? '' : 's'}.`);
+    showToast(`Resumed ${suspended.length} paused card${suspended.length === 1 ? '' : 's'}.`);
     scheduleDebouncedSync(userId);
   };
 
   const handleLoadStarter = async () => {
     await seedStarterIeltsDeck(userId);
     setNowMs(Date.now());
-    showToast('Added 3 IELTS Band 7.5 words + 1 Paraphrase Pair (11 FSRS cards).');
+    showToast('Added 3 sample IELTS words + 1 paraphrase pair (11 review cards).');
     scheduleDebouncedSync(userId);
   };
 
   if (dueState === undefined) {
-    return <div className="py-16 text-center text-sm text-stone-muted">Loading FSRS queue…</div>;
+    return <div className="py-16 text-center text-sm text-stone-muted">Loading your cards…</div>;
   }
 
   return (
@@ -279,7 +279,7 @@ export function ReviewPage() {
           <p className="text-xs text-stone-muted dark:text-slate-400">
             {dueState.totalDue > 0
               ? `${dueState.totalDue} due now · ${sessionReviewed} reviewed this session`
-              : `${sessionReviewed} reviewed this session · Unlimited FSRS`}
+              : `${sessionReviewed} reviewed this session`}
           </p>
         </div>
 
@@ -314,7 +314,7 @@ export function ReviewPage() {
               onClick={() => void handleUnsuspendAll()}
               className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
             >
-              Restore {suspendedCount} Suspended
+              Resume {suspendedCount} Paused
             </button>
           )}
         </div>
@@ -327,11 +327,11 @@ export function ReviewPage() {
             <button
               type="button"
               onClick={() => void handleSuspend()}
-              title="Suspend this card"
+              title="Pause this card"
               className="inline-flex items-center gap-1 text-[11px] text-stone-400 transition hover:text-stone-600 dark:hover:text-slate-300"
             >
               <PauseCircle className="h-3.5 w-3.5" />
-              Suspend
+              Pause
             </button>
           </div>
 
@@ -399,8 +399,8 @@ export function ReviewPage() {
           </h2>
           <p className="mx-auto max-w-md text-sm leading-relaxed text-stone-muted dark:text-slate-400">
             {totalCardCount === 0
-              ? 'Save unlimited words from Study4, YouTube, or any article with 1 click — or load a starter IELTS Band 7.5 set to test all 4 FSRS card types right now.'
-              : 'Every due card in your unlimited FSRS queue is scheduled right before you would forget it. Capture new words on Study4 or review your Vault.'}
+              ? 'Save words from Study4, YouTube, or any webpage with 1 click — or load a sample IELTS set to try all 4 card types right now.'
+              : "You've finished all cards due right now. Cards return automatically right before you're likely to forget them."}
           </p>
 
           {totalCardCount === 0 && (

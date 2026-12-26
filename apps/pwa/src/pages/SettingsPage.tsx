@@ -28,7 +28,7 @@ export function SettingsPage() {
       fsrsParams: { request_retention: nextRetention },
     });
     setDraftRetention(null);
-    showToast(`FSRS target retention set to ${Math.round(nextRetention * 100)}%.`);
+    showToast(`Memory target set to ${Math.round(nextRetention * 100)}%.`);
     scheduleDebouncedSync(userId);
   };
 
@@ -48,7 +48,7 @@ export function SettingsPage() {
     const trimmed = byokKey.trim();
     if (!trimmed) {
       await db.local_device_secrets.delete('byok_gemini_key');
-      showToast('Cleared local BYOK Gemini key.');
+      showToast('Removed your Gemini key from this device.');
       return;
     }
     await db.local_device_secrets.put({
@@ -56,7 +56,7 @@ export function SettingsPage() {
       value: trimmed,
       updated_at: Date.now(),
     });
-    showToast('Saved Gemini key locally on this device only (never synced to server).');
+    showToast('Saved your Gemini key on this device only.');
   };
 
   const handleExportJson = async () => {
@@ -104,7 +104,7 @@ export function SettingsPage() {
       <div>
         <h1 className="text-xl font-bold tracking-tight">Settings</h1>
         <p className="text-xs text-stone-muted dark:text-slate-400">
-          Sync, FSRS scheduler, Chrome Extension pairing &amp; offline backup
+          Account sync, study preferences, Chrome extension &amp; backup
         </p>
       </div>
 
@@ -116,7 +116,7 @@ export function SettingsPage() {
             <p className="mt-0.5 text-xs text-stone-muted dark:text-slate-400">
               {user
                 ? `Signed in as ${user.display_name} (${user.email})`
-                : 'Currently in Local-Only Guest Mode — sign in with Google to sync iPhone & Chrome Extension.'}
+                : 'Using Guest Mode on this device — sign in with Google to sync across your phone and Chrome.'}
             </p>
           </div>
           {user ? (
@@ -141,25 +141,25 @@ export function SettingsPage() {
 
         <div className="flex items-center justify-between border-t border-stone-100 pt-3 dark:border-slate-800">
           <div className="text-xs text-stone-600 dark:text-slate-300">
-            Pair your Desktop Chromium Extension (Study4 + YouTube 1-click capture)
+            Connect the Chrome Extension (1-click lookup &amp; save on any website)
           </div>
           <Link
             to="/pair"
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-oxford dark:bg-indigo-950/60 dark:text-indigo-300"
           >
             <Link2 className="h-3.5 w-3.5" />
-            Pair Extension
+            Connect Extension
           </Link>
         </div>
       </section>
 
       {/* FSRS & Study Preferences */}
       <section className="space-y-4 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-sm font-semibold">FSRS &amp; Study Preferences</h2>
+        <h2 className="text-sm font-semibold">Study Preferences</h2>
 
         <div className="space-y-1.5">
           <div className="flex justify-between text-xs">
-            <span className="font-medium">Desired Memory Retention</span>
+            <span className="font-medium">Memory Target</span>
             <span className="font-mono font-semibold text-oxford dark:text-indigo-300">
               {Math.round(retention * 100)}%
             </span>
@@ -181,7 +181,8 @@ export function SettingsPage() {
             className="w-full accent-oxford"
           />
           <p className="text-[11px] text-stone-400">
-            90% is optimal for IELTS Band 6.5–8.0 (cuts daily review load by ~25% vs classic Anki).
+            Higher targets review cards more often so you remember more. 90% is a great balance for
+            daily study.
           </p>
         </div>
 
@@ -218,13 +219,11 @@ export function SettingsPage() {
       <section className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-oxford" />
-          <h2 className="text-sm font-semibold">
-            Optional BYOK Gemini API Key (Device-Local Only)
-          </h2>
+          <h2 className="text-sm font-semibold">Personal Gemini API Key (Optional)</h2>
         </div>
         <p className="text-xs text-stone-muted dark:text-slate-400">
-          Stored strictly in IndexedDB <code>local_device_secrets</code> on this device — never
-          synced to D1.
+          Use your own free Google AI key for unlimited AI explanations. Stored only on this device
+          — never uploaded to our servers.
         </p>
         <div className="flex gap-2">
           <input
@@ -249,9 +248,10 @@ export function SettingsPage() {
         <div className="flex items-center gap-2.5">
           <ShieldCheck className="h-5 w-5 text-emerald-600" />
           <div>
-            <div className="text-sm font-semibold">Export Full Backup (JSON)</div>
+            <div className="text-sm font-semibold">Download Backup</div>
             <div className="text-xs text-stone-muted">
-              Includes all unlimited vocabulary, FSRS states, and optimizer-ready review logs.
+              Exports all your saved words, paraphrases, mistakes, and study progress as a JSON
+              file.
             </div>
           </div>
         </div>

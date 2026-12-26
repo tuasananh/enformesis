@@ -80,15 +80,13 @@ export function VocabBankPage() {
           if (first.vi_defs[0]) setViMeaning(first.vi_defs.join('; '));
           if (!contextSentence && first.examples[0]) setContextSentence(first.examples[0]);
           if (data.collocations.length) setCollocationsText(data.collocations.join(', '));
-          showToast(
-            `Auto-filled from ${data.source_tier === 'dict_api' ? 'Dictionary + EN-VI' : 'EN-VI Dict'}.`,
-          );
+          showToast('Auto-filled from dictionary.');
         } else {
-          showToast('Not found in free dictionary — fill manually or use AI Enrich.');
+          showToast('Not found in dictionary — enter it manually or try AI Context.');
         }
       }
     } catch {
-      showToast('Offline — enter definition manually and save locally.');
+      showToast('Offline — enter the definition manually and save locally.');
     } finally {
       setLookingUp(false);
     }
@@ -96,7 +94,7 @@ export function VocabBankPage() {
 
   const handleEnrich = async () => {
     if (!term.trim() || !contextSentence.trim()) {
-      showToast('Enter both a term and context sentence for AI enrichment.');
+      showToast('Enter both a word and an example sentence first.');
       return;
     }
     setThinkingVerb(pickRandomThinkingVerb());
@@ -113,7 +111,9 @@ export function VocabBankPage() {
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { message?: string };
-        showToast(err.message || 'Sign in or add a free Gemini key in Settings for AI enrichment.');
+        showToast(
+          err.message || 'Sign in (or add your own Gemini key in Settings) to use AI Context.',
+        );
         return;
       }
       const data = (await res.json()) as EnrichResponse;
@@ -121,13 +121,9 @@ export function VocabBankPage() {
       if (data.contextual_en_meaning) setEnMeaning(data.contextual_en_meaning);
       if (data.contextual_vi_meaning) setViMeaning(data.contextual_vi_meaning);
       if (data.collocations.length) setCollocationsText(data.collocations.join(', '));
-      showToast(
-        data.cached
-          ? 'Loaded from global IELTS context cache.'
-          : 'Enriched with Gemini Flash-Lite.',
-      );
+      showToast('Filled in meaning from context.');
     } catch {
-      showToast('AI enrich failed — check network connection.');
+      showToast('AI lookup failed — check your internet connection.');
     } finally {
       setEnriching(false);
     }
@@ -222,8 +218,8 @@ export function VocabBankPage() {
     setShowAdd(false);
     showToast(
       deduplicated
-        ? `"${term.trim()}" already in Vocab Bank — merged details.`
-        : `Saved "${term.trim()}" + ${cards.length} FSRS cards.`,
+        ? `"${term.trim()}" is already saved — merged details.`
+        : `Saved "${term.trim()}" + ${cards.length} review cards.`,
     );
     scheduleDebouncedSync(userId);
   };
@@ -234,7 +230,7 @@ export function VocabBankPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight">Vocabulary Bank</h1>
           <p className="text-xs text-stone-muted dark:text-slate-400">
-            {entries?.length ?? 0} words · Unlimited storage &amp; FSRS scheduling
+            {entries?.length ?? 0} saved word{(entries?.length ?? 0) === 1 ? '' : 's'}
           </p>
         </div>
 
@@ -338,7 +334,7 @@ export function VocabBankPage() {
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <label className="text-xs font-medium text-stone-500">
-                    IELTS Context Sentence (auto-generates Cloze card!)
+                    Example Sentence (creates a Fill-in-the-Blank card)
                   </label>
                   <button
                     type="button"
@@ -364,7 +360,7 @@ export function VocabBankPage() {
                   type="text"
                   value={collocationsText}
                   onChange={(e) => setCollocationsText(e.target.value)}
-                  placeholder="Collocations (comma-separated)"
+                  placeholder="Common phrases (comma-separated)"
                   className="rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
                 />
                 <input
@@ -380,7 +376,7 @@ export function VocabBankPage() {
                 type="submit"
                 className="w-full rounded-2xl bg-oxford py-3 text-sm font-semibold text-white transition hover:bg-indigo-800"
               >
-                {editingEntry ? 'Save Changes' : 'Save & Generate FSRS Cards'}
+                {editingEntry ? 'Save Changes' : 'Save Word'}
               </button>
             </form>
           </div>
@@ -408,8 +404,8 @@ export function VocabBankPage() {
 
         {entries && entries.length === 0 && (
           <div className="rounded-2xl border border-stone-200/80 bg-white p-8 text-center text-sm text-stone-muted dark:border-slate-800 dark:bg-slate-900">
-            No vocabulary saved yet. Click <strong>Add Word</strong> above or capture directly from
-            Study4 with the Chrome Extension.
+            No vocabulary saved yet. Click <strong>Add Word</strong> above or save words directly
+            from any webpage with the Chrome extension.
           </div>
         )}
       </div>

@@ -92,7 +92,7 @@ export function ReviewCardRenderer({
     return (
       <div className="text-center">
         <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-oxford uppercase dark:bg-indigo-950/60 dark:text-indigo-300">
-          Classic Recognition
+          Word Meaning
         </span>
         <h2 className="mt-5 text-3xl font-bold tracking-tight text-ink sm:text-4xl dark:text-white">
           {vocab.term}
@@ -117,7 +117,7 @@ export function ReviewCardRenderer({
     return (
       <div className="text-center">
         <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
-          Context Cloze
+          Fill in the Blank
         </span>
         <div className="mt-6 px-2">
           <p className="font-serif text-xl leading-relaxed text-ink sm:text-2xl dark:text-slate-100">
@@ -179,7 +179,7 @@ export function ReviewCardRenderer({
     return (
       <div className="text-center">
         <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-amber-800 uppercase dark:bg-amber-950/60 dark:text-amber-300">
-          Paraphrase Quick-Match · {isP2Q ? 'Passage → Question' : 'Question → Passage'}
+          Paraphrase Match · {isP2Q ? 'Passage → Question' : 'Question → Passage'}
         </span>
 
         <div className="mt-5">
@@ -287,7 +287,7 @@ export function ReviewCardRenderer({
     return (
       <div className="text-center">
         <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-rose-700 uppercase dark:bg-rose-950/60 dark:text-rose-300">
-          Listening Dictation &amp; Spelling
+          Listening &amp; Spelling
         </span>
 
         <p className="mt-3 text-xs text-stone-muted dark:text-slate-400">

@@ -64,10 +64,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     try {
       await syncNow(user.id);
       setSyncStatus('idle');
-      showToast('Synced with Cloudflare edge.');
+      showToast('All synced!');
     } catch {
       setSyncStatus('error');
-      showToast('Offline or sync failed — saved locally.');
+      showToast('Offline — changes saved on this device.');
     }
   };
 
@@ -82,7 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div>
             <div className="text-sm leading-none font-semibold tracking-tight">Enformesis</div>
             <div className="mt-0.5 text-[11px] text-stone-muted dark:text-slate-400">
-              IELTS FSRS Studio
+              IELTS Vocabulary
             </div>
           </div>
         </div>
@@ -168,7 +168,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={handleToggleQuietMode}
-            title="Toggle Commute / Quiet Mode"
+            title="Mute audio & typing cards (great for commuting)"
             className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
               commuteQuietMode
                 ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300'

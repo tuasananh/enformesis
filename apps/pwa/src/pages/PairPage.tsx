@@ -23,7 +23,7 @@ export function PairPage() {
       setPairCode(data.pair_code);
       setExpiresAt(data.expires_at);
     } catch {
-      showToast('Failed to generate pairing code.');
+      showToast("Couldn't generate a code. Try again.");
     } finally {
       setLoading(false);
     }
@@ -35,10 +35,10 @@ export function PairPage() {
         <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-oxford dark:bg-indigo-950/60 dark:text-indigo-300">
           <KeyRound className="h-5 w-5" />
         </div>
-        <h1 className="text-lg font-bold">Pair Desktop Chrome Extension</h1>
+        <h1 className="text-lg font-bold">Connect Chrome Extension</h1>
         <p className="text-xs leading-relaxed text-stone-muted dark:text-slate-400">
-          Generate a single-use 2-minute code and paste it into the Enformesis Chrome Extension
-          popup. Your extension receives a revocable session token — no passwords needed.
+          Generate a 2-minute code and paste it into the Enformesis Chrome Extension to sync your
+          saved words automatically.
         </p>
 
         {!user ? (
@@ -60,7 +60,7 @@ export function PairPage() {
                 onClick={() => {
                   void (async () => {
                     await navigator.clipboard.writeText(pairCode);
-                    showToast('Pairing code copied!');
+                    showToast('Code copied!');
                   })();
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-oxford px-4 py-2 text-xs font-semibold text-white"
@@ -77,9 +77,7 @@ export function PairPage() {
               </button>
             </div>
             {expiresAt && (
-              <p className="text-[11px] text-stone-400">
-                Single-use code · expires in 2 minutes (max 3 attempts)
-              </p>
+              <p className="text-[11px] text-stone-400">One-time code · expires in 2 minutes</p>
             )}
           </div>
         ) : (
@@ -89,7 +87,7 @@ export function PairPage() {
             disabled={loading}
             className="w-full rounded-2xl bg-oxford py-3 text-sm font-semibold text-white transition hover:bg-indigo-800 disabled:opacity-50"
           >
-            {loading ? 'Generating…' : 'Generate Pairing Code'}
+            {loading ? 'Generating…' : 'Generate Connect Code'}
           </button>
         )}
       </div>

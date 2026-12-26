@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Flame, Layers, Target, TrendingUp } from 'lucide-react';
 import { computeStudyDay } from '@enformesis/shared';
 import { db, readSyncMeta } from '../db/dexie';
+import { formatQuestionType } from '../lib/labels';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 
 export function StatsPage() {
@@ -104,9 +105,9 @@ export function StatsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold tracking-tight">Progress &amp; Retention</h1>
+        <h1 className="text-xl font-bold tracking-tight">Progress</h1>
         <p className="text-xs text-stone-muted dark:text-slate-400">
-          Unlimited FSRS analytics across Reading &amp; Listening
+          Your study streak, memory accuracy, and practice history
         </p>
       </div>
 
@@ -121,7 +122,7 @@ export function StatsPage() {
         <div className="rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-1.5 text-xs text-stone-500">
             <Target className="h-3.5 w-3.5 text-emerald-600" />
-            90d Retention
+            90-Day Accuracy
           </div>
           <div className="mt-1 text-2xl font-bold">{stats.retention}%</div>
         </div>
@@ -135,7 +136,7 @@ export function StatsPage() {
         <div className="rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-1.5 text-xs text-stone-500">
             <TrendingUp className="h-3.5 w-3.5 text-indigo-500" />
-            Mastered (21d+)
+            Mastered
           </div>
           <div className="mt-1 text-2xl font-bold">{stats.masteredCards}</div>
         </div>
@@ -143,7 +144,7 @@ export function StatsPage() {
 
       {/* Mastery Breakdown */}
       <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-sm font-semibold">Card Maturity Distribution</h2>
+        <h2 className="text-sm font-semibold">Card Progress</h2>
         <div className="grid grid-cols-4 gap-2 text-center">
           <div className="rounded-xl bg-stone-50 p-3 dark:bg-slate-800/60">
             <div className="text-lg font-bold">{stats.newCards}</div>
@@ -198,13 +199,11 @@ export function StatsPage() {
       {/* Weakest IELTS Question Types */}
       {stats.topMistakes.length > 0 && (
         <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-sm font-semibold">Most Frequent Study4 Mistake Types</h2>
+          <h2 className="text-sm font-semibold">Common Mistake Types</h2>
           <div className="space-y-2">
             {stats.topMistakes.map(([qt, count]) => (
               <div key={qt} className="flex items-center justify-between text-xs">
-                <span className="text-stone-700 capitalize dark:text-slate-300">
-                  {qt.replace(/_/g, ' ')}
-                </span>
+                <span className="text-stone-700 dark:text-slate-300">{formatQuestionType(qt)}</span>
                 <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">
                   {count} logged
                 </span>
