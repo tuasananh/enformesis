@@ -120,7 +120,7 @@ export function createLookupFrame(input: {
     aiState: 'idle',
     aiResult: null,
     saved: false,
-    saveLabel: '+ Save to FSRS',
+    saveLabel: 'Save',
     statusMessage: null,
     errorMessage: null,
   };

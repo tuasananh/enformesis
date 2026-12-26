@@ -129,7 +129,7 @@ export async function handleCaptureVocab(
       ok: true,
       synced: true,
       cardCount: cards.length,
-      message: `Saved "${term}" + ${cards.length} FSRS cards!`,
+      message: `Saved "${term}" + ${cards.length} review cards!`,
     };
   } catch {
     await queueCaptureOffline(payload, entry.id, ownerUserId);
@@ -208,7 +208,7 @@ export async function handleCaptureParaphrase(
       ok: true,
       synced: true,
       cardCount: cards.length,
-      message: 'Saved Paraphrase Pair + 2 directional FSRS cards!',
+      message: 'Saved Paraphrase Pair + 2 review cards!',
     };
   } catch {
     await queueCaptureOffline(payload, pair.id, ownerUserId);

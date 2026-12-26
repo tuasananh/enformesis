@@ -297,13 +297,13 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
       emptyEl.className = 'enf-empty';
       emptyEl.textContent = frame.contextSentence
         ? 'No dictionary entry found — click ✨ AI to explain it in context.'
-        : 'No dictionary entry found — you can still save it to FSRS.';
+        : 'No dictionary entry found — you can still save it.';
       body.appendChild(emptyEl);
     }
   } else {
     const errEl = document.createElement('p');
     errEl.className = 'enf-error';
-    errEl.textContent = 'Offline or dictionary unavailable — you can still save to FSRS.';
+    errEl.textContent = 'Offline or dictionary unavailable — you can still save it.';
     body.appendChild(errEl);
   }
 
