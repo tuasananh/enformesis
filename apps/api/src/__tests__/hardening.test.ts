@@ -57,6 +57,7 @@ function makeVocab(userId: string, term: string, now: number, context = ''): Voc
 describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rate-limits & quota', () => {
   let env: Bindings;
   let userRaw: DatabaseSync;
+  let dictRaw: DatabaseSync;
   let app: ReturnType<typeof createApp>;
   let userId: string;
   let accessToken: string;
@@ -66,8 +67,12 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
       resolve(API_ROOT, 'migrations/user/0001_init.sql'),
       resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
     ]);
-    const d = createSqliteD1([resolve(API_ROOT, 'migrations/dict/0001_init.sql')]);
+    const d = createSqliteD1([
+      resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
+      resolve(API_ROOT, 'migrations/dict/0003_ipa_uk_us.sql'),
+    ]);
     userRaw = u.raw;
+    dictRaw = d.raw;
     env = {
       USER_DB: u.d1,
       DICT_DB: d.d1,
@@ -392,5 +397,48 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
       .prepare(`SELECT count FROM ai_usage_daily WHERE scope_key = '__GLOBAL__'`)
       .get() as { count: number } | undefined;
     expect(usageRow?.count ?? 0).toBe(0);
+  });
+
+  it('falls back to DICT_DB UK/US IPA when Free Dictionary omits phonetics text', async () => {
+    dictRaw
+      .prepare(
+        `INSERT INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+      )
+      .run(
+        'implementation',
+        'implementation',
+        '/ˌɪmplɪməntˈeɪʃən/',
+        '/ˌɪmpɫəmɛnˈteɪʃən/',
+        JSON.stringify([{ pos: 'noun', vi: ['sự thi hành, sự thực hiện'] }]),
+        Date.now(),
+      );
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            word: 'implementation',
+            phonetics: [{ audio: 'https://example.com/implementation-us.mp3' }],
+            meanings: [
+              {
+                partOfSpeech: 'noun',
+                definitions: [{ definition: 'The process of putting a plan into effect.' }],
+              },
+            ],
+          },
+        ]),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    const res = await app.request('/api/lookup?term=Implementation', {}, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      entries: Array<{ ipa_uk: string; ipa_us: string; vi_defs: string[] }>;
+    };
+    expect(body.entries[0]?.ipa_uk).toBe('/ˌɪmplɪməntˈeɪʃən/');
+    expect(body.entries[0]?.ipa_us).toBe('/ˌɪmpɫəmɛnˈteɪʃən/');
+    expect(body.entries[0]?.vi_defs).toContain('sự thi hành, sự thực hiện');
   });
 });

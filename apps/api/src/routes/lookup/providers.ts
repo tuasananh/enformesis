@@ -54,29 +54,29 @@ export async function fetchFreeDictionary(term: string): Promise<{
     const data = (await res.json()) as FreeDictApiEntry[];
     if (!Array.isArray(data) || data.length === 0) return null;
 
-    const first = data[0];
-    if (!first) return null;
     let ipaUk = '';
     let ipaUs = '';
-    let audioUkRaw: string | undefined;
-    let audioUsRaw: string | undefined;
+    let ipaGeneric = '';
 
-    for (const p of first.phonetics ?? []) {
-      const audio = p.audio?.trim() || '';
-      const text = p.text?.trim() || '';
-      if (audio.includes('-uk.') || audio.includes('/uk/')) {
-        audioUkRaw = audioUkRaw ?? audio;
-        if (text && !ipaUk) ipaUk = text;
-      } else if (audio.includes('-us.') || audio.includes('/us/')) {
-        audioUsRaw = audioUsRaw ?? audio;
-        if (text && !ipaUs) ipaUs = text;
-      } else {
-        if (text && !ipaUk) ipaUk = text;
-        if (audio && !audioUkRaw) audioUkRaw = audio;
+    for (const item of data) {
+      for (const p of item.phonetics ?? []) {
+        const audio = p.audio?.trim() || '';
+        const text = p.text?.trim() || '';
+        if (!text) continue;
+        if (audio.includes('-uk.') || audio.includes('/uk/')) {
+          if (!ipaUk) ipaUk = text;
+        } else if (audio.includes('-us.') || audio.includes('/us/')) {
+          if (!ipaUs) ipaUs = text;
+        } else if (!ipaGeneric) {
+          ipaGeneric = text;
+        }
+      }
+      if (!ipaGeneric && item.phonetic?.trim()) {
+        ipaGeneric = item.phonetic.trim();
       }
     }
-    if (!ipaUk && first.phonetic) ipaUk = first.phonetic;
-    if (!ipaUs) ipaUs = ipaUk;
+    if (!ipaUk && ipaGeneric) ipaUk = ipaGeneric;
+    if (!ipaUs && ipaGeneric) ipaUs = ipaGeneric;
 
     const audioUkRef = buildAudioRef('en-gb', term);
     const audioUsRef = buildAudioRef('en-us', term);

@@ -63,7 +63,10 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
       resolve(API_ROOT, 'migrations/user/0001_init.sql'),
       resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
     ]);
-    const d = createSqliteD1([resolve(API_ROOT, 'migrations/dict/0001_init.sql')]);
+    const d = createSqliteD1([
+      resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
+      resolve(API_ROOT, 'migrations/dict/0003_ipa_uk_us.sql'),
+    ]);
     userRaw = u.raw;
     env = { USER_DB: u.d1, DICT_DB: d.d1, JWT_SECRET };
     app = createApp();

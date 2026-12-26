@@ -45,7 +45,7 @@ lookupRoutes.get('/', async (c) => {
   const edgeCache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheUrl = new URL(c.req.url);
-  cacheUrl.search = `?k=${encodeURIComponent(cacheKey)}`;
+  cacheUrl.search = `?v=2&k=${encodeURIComponent(cacheKey)}`;
   const edgeCacheReq = new Request(cacheUrl.toString(), { method: 'GET' });
   if (edgeCache && !skipExternal) {
     const cachedRes = await edgeCache.match(edgeCacheReq);
@@ -106,14 +106,35 @@ lookupRoutes.get('/', async (c) => {
 
   // Step 2: Query en_vi_dict via indexed PK IN (...) (never LIKE!)
   const placeholders = candidates.map(() => '?').join(', ');
-  const enViResult = await c.env.DICT_DB.prepare(
-    `SELECT headword, display_word, ipa, senses_json FROM en_vi_dict WHERE headword IN (${placeholders}) LIMIT 1`,
+  const enViRows = await c.env.DICT_DB.prepare(
+    `SELECT headword, display_word, ipa, ipa_us, senses_json FROM en_vi_dict WHERE headword IN (${placeholders})`,
   )
     .bind(...candidates)
-    .first<{ headword: string; display_word: string; ipa: string | null; senses_json: string }>();
+    .all<{
+      headword: string;
+      display_word: string;
+      ipa: string | null;
+      ipa_us: string | null;
+      senses_json: string;
+    }>();
+
+  const enViByHeadword = new Map(enViRows.results.map((r) => [r.headword, r]));
+  const matchedEnViRows = candidates
+    .map((cand) => enViByHeadword.get(cand))
+    .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  const ipaRow = matchedEnViRows.find((r) => r.ipa?.trim() || r.ipa_us?.trim()) ?? null;
+  const senseRow =
+    matchedEnViRows.find((r) => {
+      const parsed = JSON.parse(r.senses_json) as EnViSense[];
+      return parsed.length > 0;
+    }) ?? null;
+  const enViResult = senseRow ?? ipaRow ?? matchedEnViRows[0] ?? null;
 
   const resolvedLemma = inflectionRow?.lemma ?? enViResult?.headword ?? null;
-  const enViSenses: EnViSense[] = enViResult ? JSON.parse(enViResult.senses_json) : [];
+  const enViSenses: EnViSense[] = senseRow ? (JSON.parse(senseRow.senses_json) as EnViSense[]) : [];
+  const dictIpaUk = ipaRow?.ipa?.trim() || '';
+  const dictIpaUs = ipaRow?.ipa_us?.trim() || '';
 
   // Step 3: Fetch EN-EN + IPA + UK/US audio from Free Dictionary API (unless offline_only)
   const freeDict = skipExternal ? null : await fetchFreeDictionary(resolvedLemma ?? lower);
@@ -123,8 +144,12 @@ lookupRoutes.get('/', async (c) => {
     for (const entry of freeDict.entries) {
       const matchingVi = enViSenses.find((s) => s.pos.toLowerCase() === entry.pos.toLowerCase());
       const fallbackVi = !matchingVi && enViSenses.length === 1 ? enViSenses[0] : undefined;
+      const ipaUk = entry.ipa_uk || dictIpaUk || entry.ipa_us || dictIpaUs;
+      const ipaUs = entry.ipa_us || dictIpaUs || entry.ipa_uk || dictIpaUk;
       mergedEntries.push({
         ...entry,
+        ipa_uk: ipaUk,
+        ipa_us: ipaUs,
         vi_defs: (matchingVi ?? fallbackVi)?.vi ?? [],
       });
     }
@@ -132,8 +157,8 @@ lookupRoutes.get('/', async (c) => {
     for (const sense of enViSenses) {
       mergedEntries.push({
         pos: sense.pos,
-        ipa_uk: enViResult?.ipa ?? '',
-        ipa_us: enViResult?.ipa ?? '',
+        ipa_uk: dictIpaUk || dictIpaUs,
+        ipa_us: dictIpaUs || dictIpaUk,
         audio_uk_ref: buildAudioRef('en-gb', resolvedLemma ?? lower),
         audio_us_ref: buildAudioRef('en-us', resolvedLemma ?? lower),
         en_defs: [],

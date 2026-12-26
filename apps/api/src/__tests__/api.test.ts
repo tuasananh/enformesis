@@ -34,6 +34,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     const d = createSqliteD1([
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
       resolve(API_ROOT, 'migrations/dict/0002_seed_core_ielts.sql'),
+      resolve(API_ROOT, 'migrations/dict/0003_ipa_uk_us.sql'),
     ]);
     userRaw = u.raw;
     dictRaw = d.raw;
@@ -84,7 +85,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     }
 
     const dictQueries = [
-      `EXPLAIN QUERY PLAN SELECT headword, display_word, ipa, senses_json FROM en_vi_dict WHERE headword IN ('mitigated', 'mitigate') LIMIT 1`,
+      `EXPLAIN QUERY PLAN SELECT headword, display_word, ipa, ipa_us, senses_json FROM en_vi_dict WHERE headword IN ('mitigated', 'mitigate')`,
       `EXPLAIN QUERY PLAN SELECT lemma FROM lemma_inflections WHERE inflection = 'mitigated'`,
       `EXPLAIN QUERY PLAN SELECT * FROM word_cache WHERE cache_key = 'mitigate'`,
     ];
