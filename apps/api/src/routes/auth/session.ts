@@ -7,7 +7,7 @@ import { getJwtSecret, type AppEnv } from '../../lib/env.js';
 
 export const OAUTH_STATE_COOKIE = 'enformesis_oauth_state';
 export const ACCESS_TTL_SEC = 900; // 15 minutes
-export const REFRESH_TTL_MS = 90 * 86_400_000; // 90 days
+const REFRESH_TTL_MS = 90 * 86_400_000; // 90 days
 export const PAIR_CODE_TTL_MS = 120_000; // 2 minutes
 
 export function isSecureRequest(url: string): boolean {

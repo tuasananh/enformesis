@@ -13,8 +13,7 @@
       "outputs": ["dist/**"]
     },
     "typecheck": {
-      "dependsOn": ["^build", "prepare"],
-      "outputs": ["*.tsbuildinfo"]
+      "dependsOn": ["^build", "prepare"]
     },
     "test": {
       "dependsOn": ["^build", "prepare"]

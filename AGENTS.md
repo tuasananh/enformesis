@@ -27,5 +27,5 @@ Enformesis is a 4-package `pnpm` TypeScript monorepo with four distinct runtimes
 
 - **Encode invariants in types, lints, and tests—not comments.** Do not add `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, or `oxlint-disable` to silence real errors; fix the root cause.
 - **Respect package boundaries.** Never cross-import between `apps/*`; move shared contracts to `@enformesis/shared`. Keep `ts-fsrs` behind `packages/shared/src/fsrs.ts` and `dexie` behind `apps/pwa/src/db/`.
-- **Avoid mega-files.** ESLint warns at 450 LOC (`max-lines`). Split new features into focused modules rather than appending to large files.
+- **Avoid mega-files & keep zero warnings.** ESLint enforces a 450 LOC cap (`max-lines: error`) and both linters run with zero-warning gates (`--deny-warnings` / `--max-warnings 0`). Split new features into focused modules rather than appending to large files.
 - **Never commit secrets.** `.dev.vars`, `.env*`, and local SQLite files are gitignored—verify `git status` before staging.
