@@ -44,25 +44,49 @@ const SafeHttpUrlSchema = z
 
 const NullableHttpUrlSchema = SafeHttpUrlSchema.nullable().optional().default(null);
 
-export const FsrsParamsSchema = z.object({
-  version: z.number().int().min(1).default(1),
-  request_retention: z.number().min(0.7).max(0.98).default(0.9),
-  maximum_interval: z.number().int().min(30).max(36500).default(36500),
-  w: z.array(z.number()).optional(),
-  learning_steps: z.array(z.string().max(16)).max(6).default(['1m', '10m']),
-  relearning_steps: z.array(z.string().max(16)).max(6).default(['10m']),
-  enable_fuzz: z.boolean().default(true),
-  enable_short_term: z.boolean().default(true),
-});
+const maxJsonLen = (limit: number) => (val: unknown) => JSON.stringify(val).length <= limit;
+
+const AcceptedAnswersSchema = z
+  .array(z.string().max(120))
+  .max(20)
+  .default([])
+  .refine(maxJsonLen(1024), { message: 'accepted_answers JSON exceeds 1024 chars' });
+
+const TagsSchema = z
+  .array(z.string().max(40))
+  .max(20)
+  .default([])
+  .refine(maxJsonLen(1024), { message: 'tags JSON exceeds 1024 chars' });
+
+const CollocationsSchema = z
+  .array(z.string().max(160))
+  .max(20)
+  .default([])
+  .refine(maxJsonLen(2048), { message: 'collocations JSON exceeds 2048 chars' });
+
+export const FsrsParamsSchema = z
+  .object({
+    version: z.number().int().min(1).default(1),
+    request_retention: z.number().min(0.7).max(0.98).default(0.9),
+    maximum_interval: z.number().int().min(30).max(36500).default(36500),
+    w: z.array(z.number().finite()).max(64).optional(),
+    learning_steps: z.array(z.string().max(16)).max(6).default(['1m', '10m']),
+    relearning_steps: z.array(z.string().max(16)).max(6).default(['10m']),
+    enable_fuzz: z.boolean().default(true),
+    enable_short_term: z.boolean().default(true),
+  })
+  .refine(maxJsonLen(4096), { message: 'fsrs_params JSON exceeds 4096 chars' });
 export type FsrsParams = z.infer<typeof FsrsParamsSchema>;
 
-export const UserPreferencesSchema = z.object({
-  showVietnamese: z.boolean().default(true),
-  defaultAccent: z.enum(['uk', 'us']).default('uk'),
-  commuteQuietMode: z.boolean().default(false),
-  dailyNewCardLimit: z.number().int().min(0).max(500).default(40),
-  theme: z.enum(['system', 'light', 'dark']).default('system'),
-});
+export const UserPreferencesSchema = z
+  .object({
+    showVietnamese: z.boolean().default(true),
+    defaultAccent: z.enum(['uk', 'us']).default('uk'),
+    commuteQuietMode: z.boolean().default(false),
+    dailyNewCardLimit: z.number().int().min(0).max(500).default(40),
+    theme: z.enum(['system', 'light', 'dark']).default('system'),
+  })
+  .refine(maxJsonLen(2048), { message: 'preferences JSON exceeds 2048 chars' });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
 export const SyncedUserSettingsSchema = z.object({
@@ -84,7 +108,7 @@ export const MistakeEntrySchema = z.object({
   prompt_snippet: z.string().min(1).max(800),
   user_answer: z.string().max(300).nullable().default(null),
   correct_answer: z.string().max(300),
-  accepted_answers: z.array(z.string().max(120)).max(20).default([]),
+  accepted_answers: AcceptedAnswersSchema,
   trap_note: z.string().max(1000).nullable().default(null),
   audio_ref: z.string().max(256).nullable().default(null),
   media_timestamp_sec: z.number().int().min(0).nullable().default(null),
@@ -92,7 +116,7 @@ export const MistakeEntrySchema = z.object({
   source_title: z.string().max(250).default(''),
   source_canonical_id: z.string().max(160).default(''),
   source_url: NullableHttpUrlSchema,
-  tags: z.array(z.string().max(40)).max(20).default([]),
+  tags: TagsSchema,
   resolved_at: z.number().int().min(0).default(0),
   deleted_at: z.number().int().min(0).default(0),
   client_updated_at: z.number().int().min(0),
@@ -116,7 +140,7 @@ export const VocabEntrySchema = z.object({
   audio_us_ref: z.string().max(256).nullable().default(null),
   en_meaning: z.string().max(1000).default(''),
   vi_meaning: z.string().max(1000).default(''),
-  accepted_answers: z.array(z.string().max(120)).max(20).default([]),
+  accepted_answers: AcceptedAnswersSchema,
   context_sentence: z.string().max(600).default(''),
   cloze_surface_form: z.string().max(120).nullable().default(null),
   source_site: z.string().max(64).default(''),
@@ -124,8 +148,8 @@ export const VocabEntrySchema = z.object({
   source_canonical_id: z.string().max(160).default(''),
   source_url: NullableHttpUrlSchema,
   media_timestamp_sec: z.number().int().min(0).nullable().default(null),
-  collocations: z.array(z.string().max(160)).max(20).default([]),
-  tags: z.array(z.string().max(40)).max(20).default([]),
+  collocations: CollocationsSchema,
+  tags: TagsSchema,
   source_pack_id: z.string().max(64).nullable().default(null),
   source_pack_item_id: z.string().max(64).nullable().default(null),
   deleted_at: z.number().int().min(0).default(0),
@@ -149,7 +173,7 @@ export const ParaphrasePairSchema = z.object({
   source_canonical_id: z.string().max(160).default(''),
   source_url: NullableHttpUrlSchema,
   note: z.string().max(1000).nullable().default(null),
-  tags: z.array(z.string().max(40)).max(20).default([]),
+  tags: TagsSchema,
   source_pack_id: z.string().max(64).nullable().default(null),
   source_pack_item_id: z.string().max(64).nullable().default(null),
   deleted_at: z.number().int().min(0).default(0),

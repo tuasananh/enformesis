@@ -198,7 +198,7 @@ export function scheduleCardReview(
     rating,
     reviewed_at: nowMs,
     duration_ms: Math.min(600_000, Math.max(0, Math.round(opts.durationMs ?? 0))),
-    typed_answer: opts.typedAnswer ?? null,
+    typed_answer: opts.typedAnswer != null ? opts.typedAnswer.slice(0, 200) : null,
     prev_state: card.fsrs_state,
     prev_due_at: card.fsrs_due_at,
     prev_stability: card.fsrs_stability,
@@ -295,14 +295,15 @@ export function replayCardReviews(
   params: FsrsParams = DEFAULT_FSRS_PARAMS,
   initialDueAt?: number,
 ): StudyCard {
-  const activeLogs = logs
-    .filter((l) => l.revoked_at === 0)
+  const sortedAll = logs
     .slice()
     .sort((a, b) =>
       a.reviewed_at !== b.reviewed_at ? a.reviewed_at - b.reviewed_at : a.id.localeCompare(b.id),
     );
+  const activeLogs = sortedAll.filter((l) => l.revoked_at === 0);
 
-  const startDue = initialDueAt ?? activeLogs[0]?.prev_due_at ?? card.fsrs_due_at;
+  const startDue =
+    initialDueAt ?? activeLogs[0]?.prev_due_at ?? sortedAll[0]?.prev_due_at ?? card.fsrs_due_at;
   let current: StudyCard = {
     ...card,
     fsrs_state: State.New,
