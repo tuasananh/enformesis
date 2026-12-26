@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Pencil, Plus, Search, Sparkles, Trash2, Volume2, X } from 'lucide-react';
-import type { EnrichResponse, LookupResponse, VocabEntry } from '@enformesis/shared';
+import { Plus, Search, Sparkles, X } from 'lucide-react';
+import {
+  pickRandomThinkingVerb,
+  type EnrichResponse,
+  type LookupResponse,
+  type VocabEntry,
+} from '@enformesis/shared';
+import { VocabEntryCard } from '../components/VocabEntryCard';
 import { db, saveVocabOffline, softDeleteVocabOffline, updateVocabOffline } from '../db/dexie';
 import { fetchWithRefresh } from '../lib/apiClient';
-import { playPronunciation } from '../lib/audio';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync } from '../sync/syncEngine';
 
@@ -30,6 +35,15 @@ export function VocabBankPage() {
   const [tagsText, setTagsText] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [thinkingVerb, setThinkingVerb] = useState(() => pickRandomThinkingVerb());
+
+  useEffect(() => {
+    if (!enriching) return;
+    const id = window.setInterval(() => {
+      setThinkingVerb((prev) => pickRandomThinkingVerb(prev));
+    }, 1350);
+    return () => window.clearInterval(id);
+  }, [enriching]);
 
   const entries = useLiveQuery(async () => {
     const all = await db.vocab_entries
@@ -85,6 +99,7 @@ export function VocabBankPage() {
       showToast('Enter both a term and context sentence for AI enrichment.');
       return;
     }
+    setThinkingVerb(pickRandomThinkingVerb());
     setEnriching(true);
     try {
       const secret = await db.local_device_secrets.get('byok_gemini_key');
@@ -329,10 +344,10 @@ export function VocabBankPage() {
                     type="button"
                     onClick={() => void handleEnrich()}
                     disabled={enriching}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-oxford hover:underline disabled:opacity-50 dark:text-indigo-400"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-oxford hover:underline disabled:opacity-70 dark:text-indigo-400"
                   >
-                    <Sparkles className="h-3 w-3" />
-                    {enriching ? 'Enriching…' : 'AI Context'}
+                    <Sparkles className={`h-3 w-3 ${enriching ? 'animate-spin' : ''}`} />
+                    {enriching ? `${thinkingVerb}…` : 'AI Context'}
                   </button>
                 </div>
                 <textarea
@@ -375,93 +390,20 @@ export function VocabBankPage() {
       {/* Entries List */}
       <div className="space-y-3">
         {entries?.map((entry) => (
-          <div
+          <VocabEntryCard
             key={entry.id}
-            className="space-y-2 rounded-2xl border border-stone-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-ink dark:text-white">{entry.term}</h3>
-                {entry.pos && (
-                  <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] text-stone-500 dark:bg-slate-800">
-                    {entry.pos}
-                  </span>
-                )}
-                {(entry.ipa_uk || entry.ipa_us) && (
-                  <span className="font-mono text-xs text-stone-400">
-                    {defaultAccent === 'us'
-                      ? entry.ipa_us || entry.ipa_uk
-                      : entry.ipa_uk || entry.ipa_us}
-                  </span>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void playPronunciation({
-                      text: entry.term,
-                      audioRef: defaultAccent === 'us' ? entry.audio_us_ref : entry.audio_uk_ref,
-                      accent: defaultAccent,
-                    })
-                  }
-                  className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 dark:hover:bg-slate-800"
-                  aria-label={`Play ${entry.term}`}
-                >
-                  <Volume2 className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openEditModal(entry)}
-                  className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-oxford dark:hover:bg-slate-800"
-                  aria-label={`Edit ${entry.term}`}
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void (async () => {
-                      await softDeleteVocabOffline(entry);
-                      showToast(`Removed "${entry.term}" and its cards.`);
-                      scheduleDebouncedSync(userId);
-                    })();
-                  }}
-                  className="rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                  aria-label={`Delete ${entry.term}`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            {entry.en_meaning && (
-              <p className="text-sm text-stone-700 dark:text-slate-300">{entry.en_meaning}</p>
-            )}
-            {showVietnamese && entry.vi_meaning && (
-              <p className="text-sm font-medium text-oxford dark:text-indigo-300">
-                {entry.vi_meaning}
-              </p>
-            )}
-            {entry.context_sentence && (
-              <p className="font-serif text-xs text-stone-500 italic dark:text-slate-400">
-                “{entry.context_sentence}”
-              </p>
-            )}
-
-            {entry.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1 pt-1">
-                {entry.tags.map((t) => (
-                  <span
-                    key={t}
-                    className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] text-stone-500 dark:bg-slate-800"
-                  >
-                    #{t}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+            entry={entry}
+            defaultAccent={defaultAccent}
+            showVietnamese={showVietnamese}
+            onEdit={openEditModal}
+            onDelete={(target) => {
+              void (async () => {
+                await softDeleteVocabOffline(target);
+                showToast(`Removed "${target.term}" and its cards.`);
+                scheduleDebouncedSync(userId);
+              })();
+            }}
+          />
         ))}
 
         {entries && entries.length === 0 && (

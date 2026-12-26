@@ -1,4 +1,4 @@
-import type { LookupResponse } from '@enformesis/shared';
+import { pickRandomThinkingVerb, type LookupResponse } from '@enformesis/shared';
 import type {
   CaptureMessageResponse,
   EnrichMessageResponse,
@@ -7,6 +7,7 @@ import type {
 import { readParaphrasePin, readSettings, writeParaphrasePin } from './storage';
 
 const HOST_ID = 'enformesis-popover-host';
+let activeCleanup: (() => void) | null = null;
 
 const POPOVER_CSS = `
   :host { all: initial; }
@@ -77,9 +78,66 @@ const POPOVER_CSS = `
   .enf-btn-sec:hover { background: #E7E5E4; }
   .enf-status { font-size: 11px; color: #059669; font-weight: 600; margin: 0; }
   .enf-error { font-size: 11px; color: #DC2626; margin: 0; }
+  .enf-thinking {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #EEF2FF 0%, #E0E7FF 50%, #EEF2FF 100%);
+    background-size: 200% 100%;
+    animation: enf-shimmer 1.6s ease-in-out infinite;
+    color: #3730A3;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .enf-thinking-left { display: flex; align-items: center; gap: 6px; }
+  .enf-spin {
+    display: inline-block;
+    animation: enf-pulse-spin 1.4s linear infinite;
+    font-size: 13px;
+  }
+  .enf-elapsed {
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    color: #6366F1;
+    font-weight: 500;
+  }
+  .enf-ai-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 11px;
+    border-radius: 11px;
+    background: #EEF2FF;
+    color: #312E81;
+  }
+  .enf-ai-vi { margin: 0; font-weight: 600; font-size: 12.5px; line-height: 1.45; }
+  .enf-ai-en { margin: 0; font-size: 11.5px; color: #4338CA; line-height: 1.4; }
+  .enf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .enf-chip {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #3730A3;
+    border: 1px solid #C7D2FE;
+  }
+  @keyframes enf-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  @keyframes enf-pulse-spin {
+    0% { transform: rotate(0deg) scale(1); }
+    50% { transform: rotate(180deg) scale(1.15); }
+    100% { transform: rotate(360deg) scale(1); }
+  }
 `;
 
 export function closePopover() {
+  activeCleanup?.();
+  activeCleanup = null;
   document.getElementById(HOST_ID)?.remove();
 }
 
@@ -275,21 +333,93 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       statusLine.textContent = 'Highlight inside a sentence for AI context.';
       return;
     }
+    statusLine.className = 'enf-status';
+    statusLine.textContent = '';
     aiBtn.disabled = true;
-    aiBtn.textContent = '…';
-    const res = (await chrome.runtime.sendMessage({
-      type: 'ENRICH_TERM',
-      term: payload.term,
-      contextSentence: payload.contextSentence,
-    })) as EnrichMessageResponse;
+    aiBtn.textContent = '✦ Thinking';
+
+    // Animated Claude-style thinking indicator with rotating playful verbs & live timer
+    let currentVerb = pickRandomThinkingVerb();
+    const startedAt = Date.now();
+    const thinkingEl = document.createElement('div');
+    thinkingEl.className = 'enf-thinking';
+    const left = document.createElement('span');
+    left.className = 'enf-thinking-left';
+    const spinner = document.createElement('span');
+    spinner.className = 'enf-spin';
+    spinner.textContent = '✦';
+    const verbText = document.createElement('span');
+    verbText.textContent = `${currentVerb}…`;
+    left.append(spinner, verbText);
+    const elapsedEl = document.createElement('span');
+    elapsedEl.className = 'enf-elapsed';
+    elapsedEl.textContent = '0.0s';
+    thinkingEl.append(left, elapsedEl);
+    body.insertBefore(thinkingEl, statusLine);
+
+    const verbTimer = window.setInterval(() => {
+      currentVerb = pickRandomThinkingVerb(currentVerb);
+      verbText.textContent = `${currentVerb}…`;
+    }, 1350);
+    const clockTimer = window.setInterval(() => {
+      elapsedEl.textContent = `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
+    }, 200);
+
+    const stopThinking = () => {
+      window.clearInterval(verbTimer);
+      window.clearInterval(clockTimer);
+      thinkingEl.remove();
+      if (activeCleanup === stopThinking) {
+        activeCleanup = null;
+      }
+    };
+    activeCleanup = stopThinking;
+
+    let res: EnrichMessageResponse;
+    try {
+      res = (await chrome.runtime.sendMessage({
+        type: 'ENRICH_TERM',
+        term: payload.term,
+        contextSentence: payload.contextSentence,
+      })) as EnrichMessageResponse;
+    } catch (err) {
+      res = { ok: false, error: err instanceof Error ? err.message : 'Extension error' };
+    } finally {
+      stopThinking();
+    }
+
     if (res?.ok) {
       customEn = res.data.contextual_en_meaning;
       customVi = res.data.contextual_vi_meaning;
       customCollocations = res.data.collocations;
+
+      const aiBox = document.createElement('div');
+      aiBox.className = 'enf-ai-box';
       const viEl = document.createElement('p');
-      viEl.className = 'enf-vi';
-      viEl.textContent = `${res.data.contextual_vi_meaning}${res.data.ielts_paraphrases.length ? ` · ≈ ${res.data.ielts_paraphrases.join(', ')}` : ''}`;
-      body.insertBefore(viEl, statusLine);
+      viEl.className = 'enf-ai-vi';
+      viEl.textContent = res.data.contextual_vi_meaning;
+      aiBox.appendChild(viEl);
+
+      if (res.data.contextual_en_meaning) {
+        const enEl = document.createElement('p');
+        enEl.className = 'enf-ai-en';
+        enEl.textContent = res.data.contextual_en_meaning;
+        aiBox.appendChild(enEl);
+      }
+
+      if (res.data.ielts_paraphrases.length > 0) {
+        const chips = document.createElement('div');
+        chips.className = 'enf-chips';
+        for (const p of res.data.ielts_paraphrases.slice(0, 4)) {
+          const chip = document.createElement('span');
+          chip.className = 'enf-chip';
+          chip.textContent = `≈ ${p}`;
+          chips.appendChild(chip);
+        }
+        aiBox.appendChild(chips);
+      }
+
+      body.insertBefore(aiBox, statusLine);
       aiBtn.textContent = '✨ Done';
     } else {
       aiBtn.disabled = false;
