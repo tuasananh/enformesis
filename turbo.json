@@ -1,0 +1,23 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "tasks": {
+    "prepare": {
+      "outputs": [".wxt/**"]
+    },
+    "build": {
+      "dependsOn": ["^build", "prepare"],
+      "outputs": ["dist/**", ".output/**", "*.tsbuildinfo"]
+    },
+    "@enformesis/api#build": {
+      "dependsOn": ["^build", "@enformesis/pwa#build"],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build", "prepare"],
+      "outputs": ["*.tsbuildinfo"]
+    },
+    "test": {
+      "dependsOn": ["^build", "prepare"]
+    }
+  }
+}
