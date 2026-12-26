@@ -207,6 +207,8 @@ export async function refundAiQuota(
   ]);
 }
 
+const GEMINI_ENRICH_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'] as const;
+
 export async function callGeminiEnrich(
   apiKey: string,
   term: string,
@@ -221,25 +223,39 @@ export async function callGeminiEnrich(
     'Keep meanings concise (<180 chars), provide 2-4 academic collocations and 2-4 IELTS paraphrases.',
   ].join('\n');
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
-          maxOutputTokens: 350,
-        },
-      }),
-      signal: AbortSignal.timeout(10_000),
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.2,
+      maxOutputTokens: 512,
     },
-  );
+  });
 
-  if (!res.ok) {
-    throw new Error(`gemini_upstream_${res.status}`);
+  let lastStatus = 502;
+  let res: Response | null = null;
+  for (const model of GEMINI_ENRICH_MODELS) {
+    const attempt = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (attempt.ok) {
+      res = attempt;
+      break;
+    }
+    lastStatus = attempt.status;
+    if (attempt.status !== 404 && attempt.status !== 503) {
+      break;
+    }
+  }
+
+  if (!res) {
+    throw new Error(`gemini_upstream_${lastStatus}`);
   }
 
   const data = (await res.json()) as {

@@ -372,7 +372,7 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
     expect(zeroCapRes.status).toBe(429);
 
     // Upstream Gemini 503 failure refunds quota and sanitizes error message
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('secret internal error', { status: 503 }),
     );
     const enrichErr = await app.request(
