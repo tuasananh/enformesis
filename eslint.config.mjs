@@ -61,7 +61,7 @@ export default tseslint.config(
           ],
         },
       ],
-      'max-lines': ['warn', { max: 450, skipBlankLines: true, skipComments: true }],
+      'max-lines': ['error', { max: 450, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -75,7 +75,7 @@ export default tseslint.config(
       },
     },
     rules: {
-      ...betterTailwind.configs['correctness-warn'].rules,
+      ...betterTailwind.configs['correctness-error'].rules,
     },
   },
   {

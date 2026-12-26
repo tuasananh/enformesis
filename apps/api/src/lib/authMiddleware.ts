@@ -1,7 +1,7 @@
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { verifyAccessJwt } from './crypto.js';
-import { getJwtSecret, type AppEnv } from './env.js';
+import { getJwtSecret, type AppEnv, type AuthContext } from './env.js';
 
 export const ACCESS_COOKIE_NAME = 'enformesis_access';
 export const REFRESH_COOKIE_NAME = 'enformesis_refresh';
@@ -71,3 +71,11 @@ export const optionalAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   await next();
 };
+
+export function getRequiredAuth(c: Context<AppEnv>): AuthContext {
+  const auth = c.get('auth');
+  if (!auth) {
+    throw new Error('getRequiredAuth called on a route without requireAuth middleware');
+  }
+  return auth;
+}

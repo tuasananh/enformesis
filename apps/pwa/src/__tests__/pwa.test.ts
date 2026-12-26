@@ -55,7 +55,8 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
       now,
     );
 
-    const classic = cards[0]!;
+    const classic = cards[0];
+    if (!classic) throw new Error('Expected classic card');
     // Toggle suspend twice -> should coalesce into 1 pending card mutation in sync_queue
     const s1 = await toggleSuspendCardOffline(classic, testDb, now + 100);
     await toggleSuspendCardOffline(s1, testDb, now + 200);

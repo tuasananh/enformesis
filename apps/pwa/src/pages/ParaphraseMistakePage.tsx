@@ -72,8 +72,8 @@ export function ParaphraseMistakePage() {
         .toArray(),
     ]);
     return new Set<string>([
-      ...vLinked.map((v) => v.source_mistake_id!),
-      ...pLinked.map((p) => p.source_mistake_id!),
+      ...vLinked.flatMap((v) => (v.source_mistake_id ? [v.source_mistake_id] : [])),
+      ...pLinked.flatMap((p) => (p.source_mistake_id ? [p.source_mistake_id] : [])),
     ]);
   }, [userId]);
 

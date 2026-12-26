@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DEFAULT_FSRS_PARAMS, uuidv7 } from '@enformesis/shared';
 import {
   ACCESS_COOKIE_NAME,
+  getRequiredAuth,
   optionalAuth,
   REFRESH_COOKIE_NAME,
   requireAuth,
@@ -415,7 +416,7 @@ authRoutes.post('/refresh', async (c) => {
 });
 
 authRoutes.post('/logout', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const now = Date.now();
   await c.env.USER_DB.prepare(
     'UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at = 0',
@@ -429,7 +430,7 @@ authRoutes.post('/logout', requireAuth, async (c) => {
 });
 
 authRoutes.post('/logout-all', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const now = Date.now();
   await c.env.USER_DB.batch([
     c.env.USER_DB.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').bind(
@@ -449,7 +450,7 @@ authRoutes.post('/logout-all', requireAuth, async (c) => {
  * Generates a short-lived single-use Extension Pairing Code (stored only as SHA-256 hash).
  */
 authRoutes.post('/pair/start', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const now = Date.now();
   const code = randomPairCode(8);
   const codeHash = await sha256Hex(code);

@@ -142,9 +142,9 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
 
     const pushData = (await pushRes.json()) as SyncPushResponse;
     const ackedSet = new Set(pushData.ackedMutationIds);
-    const ackedSeqs = batch
-      .filter((b) => ackedSet.has(b.mutation_id) && b.seq !== undefined)
-      .map((b) => b.seq!);
+    const ackedSeqs = batch.flatMap((b) =>
+      ackedSet.has(b.mutation_id) && b.seq !== undefined ? [b.seq] : [],
+    );
 
     // Delete ONLY exact ACKed seqs (never clear()!)
     if (ackedSeqs.length > 0) {

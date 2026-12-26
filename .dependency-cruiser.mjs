@@ -39,7 +39,7 @@ export default {
     {
       name: 'isolate-dexie-in-pwa-db',
       comment: 'Keep raw Dexie database access encapsulated inside apps/pwa/src/db/.',
-      severity: 'warn',
+      severity: 'error',
       from: { path: '^apps/pwa/src/', pathNot: '^apps/pwa/src/db/' },
       to: { path: 'node_modules/dexie($|/)' },
     },

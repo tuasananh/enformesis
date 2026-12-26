@@ -98,9 +98,9 @@ describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay',
 
   it('schedules reviews, supports exact rollback undo, forget(), and deterministic replay', () => {
     const [classic] = generateCardsForVocab(entry, now);
-    expect(classic).toBeDefined();
+    if (!classic) throw new Error('Expected classic card');
 
-    const r1 = scheduleCardReview(classic!, 3, now + 1000, { params: DEFAULT_FSRS_PARAMS });
+    const r1 = scheduleCardReview(classic, 3, now + 1000, { params: DEFAULT_FSRS_PARAMS });
     expect(r1.card.fsrs_reps).toBe(1);
     expect(r1.card.fsrs_last_review_at).toBe(now + 1000);
     expect(r1.reviewLog.prev_state).toBe(0);
@@ -119,7 +119,7 @@ describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay',
       params: DEFAULT_FSRS_PARAMS,
     });
     const replayed = replayCardReviews(
-      classic!,
+      classic,
       [r2.reviewLog, r1.reviewLog],
       DEFAULT_FSRS_PARAMS,
       now,

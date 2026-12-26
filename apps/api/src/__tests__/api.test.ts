@@ -344,7 +344,8 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     expect(pullIdleJson.upToDate).toBe(true);
 
     // Push review + later suspended toggle from another device: suspended must NOT overwrite FSRS reps!
-    const classic = cards[0]!;
+    const classic = cards[0];
+    if (!classic) throw new Error('Expected classic card');
     const rev1 = scheduleCardReview(classic, 3, now + 5_000);
     const pushRev = await app.request(
       '/api/sync/push',

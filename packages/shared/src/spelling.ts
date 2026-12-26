@@ -102,15 +102,20 @@ function computeCharDiff(
 ): { distance: number; diffs: DiffSegment[] } {
   const m = typed.length;
   const n = expected.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  const cols = n + 1;
+  const dp = new Int32Array((m + 1) * cols);
+  const get = (row: number, col: number): number => dp[row * cols + col] ?? 0;
+  const set = (row: number, col: number, val: number): void => {
+    dp[row * cols + col] = val;
+  };
 
-  for (let i = 0; i <= m; i++) dp[i]![0] = i;
-  for (let j = 0; j <= n; j++) dp[0]![j] = j;
+  for (let i = 0; i <= m; i++) set(i, 0, i);
+  for (let j = 0; j <= n; j++) set(0, j, j);
 
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
-      const cost = typed[i - 1] === expected[j - 1] ? 0 : 1;
-      dp[i]![j] = Math.min(dp[i - 1]![j]! + 1, dp[i]![j - 1]! + 1, dp[i - 1]![j - 1]! + cost);
+      const cost = typed.charAt(i - 1) === expected.charAt(j - 1) ? 0 : 1;
+      set(i, j, Math.min(get(i - 1, j) + 1, get(i, j - 1) + 1, get(i - 1, j - 1) + cost));
     }
   }
 
@@ -119,19 +124,24 @@ function computeCharDiff(
   let i = m;
   let j = n;
   while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && typed[i - 1] === expected[j - 1] && dp[i]![j] === dp[i - 1]![j - 1]) {
-      raw.push({ type: 'same', value: expected[j - 1]! });
+    if (
+      i > 0 &&
+      j > 0 &&
+      typed.charAt(i - 1) === expected.charAt(j - 1) &&
+      get(i, j) === get(i - 1, j - 1)
+    ) {
+      raw.push({ type: 'same', value: expected.charAt(j - 1) });
       i--;
       j--;
-    } else if (i > 0 && j > 0 && dp[i]![j] === dp[i - 1]![j - 1]! + 1) {
-      raw.push({ type: 'wrong', value: expected[j - 1]! });
+    } else if (i > 0 && j > 0 && get(i, j) === get(i - 1, j - 1) + 1) {
+      raw.push({ type: 'wrong', value: expected.charAt(j - 1) });
       i--;
       j--;
-    } else if (j > 0 && dp[i]![j] === dp[i]![j - 1]! + 1) {
-      raw.push({ type: 'missing', value: expected[j - 1]! });
+    } else if (j > 0 && get(i, j) === get(i, j - 1) + 1) {
+      raw.push({ type: 'missing', value: expected.charAt(j - 1) });
       j--;
     } else {
-      raw.push({ type: 'extra', value: typed[i - 1]! });
+      raw.push({ type: 'extra', value: typed.charAt(i - 1) });
       i--;
     }
   }
@@ -148,7 +158,7 @@ function computeCharDiff(
     }
   }
 
-  return { distance: dp[m]![n]!, diffs: merged };
+  return { distance: get(m, n), diffs: merged };
 }
 
 /**

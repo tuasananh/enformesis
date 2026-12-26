@@ -59,9 +59,12 @@ function buildQuickMatchOptions(
   for (let i = options.length - 1; i > 0; i--) {
     seed = Math.imul(seed ^ (seed >>> 15), 0x85ebca6b) >>> 0;
     const j = seed % (i + 1);
-    const tmp = options[i]!;
-    options[i] = options[j]!;
-    options[j] = tmp;
+    const a = options[i];
+    const b = options[j];
+    if (a !== undefined && b !== undefined) {
+      options[i] = b;
+      options[j] = a;
+    }
   }
   return options;
 }

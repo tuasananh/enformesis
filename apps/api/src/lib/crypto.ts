@@ -2,8 +2,8 @@ const encoder = new TextEncoder();
 
 function base64UrlEncode(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]!);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
   }
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -35,8 +35,8 @@ export function randomPairCode(length: number = 8): string {
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
   let out = '';
-  for (let i = 0; i < length; i++) {
-    out += BASE32_ALPHABET[bytes[i]! % BASE32_ALPHABET.length]!;
+  for (const byte of bytes) {
+    out += BASE32_ALPHABET.charAt(byte % BASE32_ALPHABET.length);
   }
   return out;
 }

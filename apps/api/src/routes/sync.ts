@@ -15,7 +15,7 @@ import {
   type SyncPushResponse,
   type VocabEntry,
 } from '@enformesis/shared';
-import { requireAuth } from '../lib/authMiddleware.js';
+import { getRequiredAuth, requireAuth } from '../lib/authMiddleware.js';
 import type { AppEnv } from '../lib/env.js';
 
 export const syncRoutes = new Hono<AppEnv>();
@@ -889,7 +889,7 @@ async function applyReviewLog(
  * Single db.batch() snapshot pull with 1-read idle fast path and tombstone horizon reset detection.
  */
 syncRoutes.get('/sync/pull', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const sinceSeq = Math.max(0, Number.parseInt(c.req.query('since_seq') || '0', 10) || 0);
   const limit = Math.min(
     500,
@@ -1034,7 +1034,7 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
  * and conflict-only deterministic ts-fsrs replay.
  */
 syncRoutes.post('/sync/push', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const contentLen = Number(c.req.header('content-length') || '0');
   if (contentLen > MAX_PUSH_BYTES) {
     return c.json({ error: 'payload_too_large' }, 413);
@@ -1179,7 +1179,7 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
  * Idempotent Guest -> Authenticated Account semantic merge with idRemap.
  */
 syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const raw = await c.req.json().catch(() => null);
   const parsed = MigrateGuestRequestSchema.safeParse(raw);
   if (!parsed.success) {
@@ -1245,7 +1245,7 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
  * and ON CONFLICT DO NOTHING on cards so re-captures never clobber FSRS progress.
  */
 syncRoutes.post('/capture', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const idemHeader = c.req.header('idempotency-key')?.trim();
   if (idemHeader) {
     const cached = await c.env.USER_DB.prepare(

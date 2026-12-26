@@ -154,17 +154,20 @@ audioRoutes.get('/tts', async (c) => {
 audioRoutes.get('/:ref', async (c) => {
   const rawRef = decodeURIComponent(c.req.param('ref') || '');
   const match = rawRef.match(AUDIO_REF_PATTERN);
-  if (!match) {
+  const rawKind = match?.[1];
+  const rawAccent = match?.[2];
+  const rawText = match?.[3];
+  if (!rawKind || !rawAccent || !rawText) {
     return c.json({ error: 'invalid_audio_ref' }, 400);
   }
 
-  const kind = match[1]!.toLowerCase() as 'dict' | 'tts';
-  const accent = match[2]!.toLowerCase() as 'en-gb' | 'en-us';
+  const kind = rawKind.toLowerCase() as 'dict' | 'tts';
+  const accent = rawAccent.toLowerCase() as 'en-gb' | 'en-us';
   let text: string;
   try {
-    text = decodeURIComponent(match[3]!);
+    text = decodeURIComponent(rawText);
   } catch {
-    text = match[3]!;
+    text = rawText;
   }
 
   return serveAudio(c.req.url, kind, accent, text);

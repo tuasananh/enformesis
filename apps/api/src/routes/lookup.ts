@@ -7,7 +7,7 @@ import {
   type LookupPosEntry,
   type LookupResponse,
 } from '@enformesis/shared';
-import { requireAuth } from '../lib/authMiddleware.js';
+import { getRequiredAuth, requireAuth } from '../lib/authMiddleware.js';
 import { getDayPt, type AppEnv } from '../lib/env.js';
 
 export const lookupRoutes = new Hono<AppEnv>();
@@ -66,7 +66,8 @@ async function fetchFreeDictionary(term: string): Promise<{
     const data = (await res.json()) as FreeDictApiEntry[];
     if (!Array.isArray(data) || data.length === 0) return null;
 
-    const first = data[0]!;
+    const first = data[0];
+    if (!first) return null;
     let ipaUk = '';
     let ipaUs = '';
     let audioUkRaw: string | undefined;
@@ -442,7 +443,7 @@ async function callGeminiEnrich(
  * - Enforces atomic per-user and global daily caps aligned to America/Los_Angeles (day_pt)
  */
 lookupRoutes.post('/enrich', requireAuth, async (c) => {
-  const auth = c.get('auth')!;
+  const auth = getRequiredAuth(c);
   const raw = await c.req.json().catch(() => null);
   const parsed = EnrichRequestSchema.safeParse(raw);
   if (!parsed.success) {
