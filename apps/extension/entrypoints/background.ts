@@ -375,6 +375,28 @@ async function handlePairExchange(pairCode: string) {
   return { ok: true, user: data.user };
 }
 
+export async function dispatchExtMessage(message: ExtMessage): Promise<unknown> {
+  switch (message.type) {
+    case 'LOOKUP_TERM':
+      return handleLookup(message.term);
+    case 'ENRICH_TERM':
+      return handleEnrich(message.term, message.contextSentence);
+    case 'CAPTURE_VOCAB':
+      return handleCaptureVocab(message);
+    case 'CAPTURE_PARAPHRASE':
+      return handleCaptureParaphrase(message);
+    case 'CAPTURE_MISTAKE':
+      return handleCaptureMistake(message);
+    case 'PAIR_EXCHANGE':
+      return handlePairExchange(message.pairCode);
+    case 'GET_STATUS':
+      return { auth: await readAuth(), settings: await readSettings() };
+    case 'DISCONNECT':
+      await clearAuth();
+      return { ok: true };
+  }
+}
+
 export default defineBackground(() => {
   // Register universal Context Menu (works inside Chrome built-in PDF viewer!)
   chrome.runtime.onInstalled.addListener(() => {
@@ -405,35 +427,11 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((message: ExtMessage, _sender, sendResponse) => {
-    void (async () => {
-      switch (message.type) {
-        case 'LOOKUP_TERM':
-          sendResponse(await handleLookup(message.term));
-          break;
-        case 'ENRICH_TERM':
-          sendResponse(await handleEnrich(message.term, message.contextSentence));
-          break;
-        case 'CAPTURE_VOCAB':
-          sendResponse(await handleCaptureVocab(message));
-          break;
-        case 'CAPTURE_PARAPHRASE':
-          sendResponse(await handleCaptureParaphrase(message));
-          break;
-        case 'CAPTURE_MISTAKE':
-          sendResponse(await handleCaptureMistake(message));
-          break;
-        case 'PAIR_EXCHANGE':
-          sendResponse(await handlePairExchange(message.pairCode));
-          break;
-        case 'GET_STATUS':
-          sendResponse({ auth: await readAuth(), settings: await readSettings() });
-          break;
-        case 'DISCONNECT':
-          await clearAuth();
-          sendResponse({ ok: true });
-          break;
+    void dispatchExtMessage(message).then((res) => {
+      if (typeof sendResponse === 'function') {
+        sendResponse(res);
       }
-    })();
+    });
     return true;
   });
 });

@@ -23,7 +23,7 @@ export default tseslint.config(
       'apps/*/src/**/*.{ts,tsx}',
       'apps/pwa/{vite,vitest}.config.ts',
       'apps/extension/{entrypoints,lib}/**/*.{ts,tsx}',
-      'apps/extension/wxt.config.ts',
+      'apps/extension/{wxt,vitest}.config.ts',
     ],
     languageOptions: { parser: tseslint.parser },
     plugins: { boundaries },
