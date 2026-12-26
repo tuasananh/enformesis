@@ -14,9 +14,10 @@ run_worker_first = ['/api/*']
 [observability]
 enabled = true
 
-# Smart Placement shifts execution near APAC D1 (Singapore) and away from geo-restricted PoPs (e.g. HKG)
+# Pin Worker execution to Singapore (gcp:asia-southeast1) — lowest latency to Vietnam + APAC D1
+# and avoids geo-restricted PoPs (e.g. HKG) where Google Gemini API returns 400 location_not_supported.
 [placement]
-mode = 'smart'
+region = 'gcp:asia-southeast1'
 
 # Dual D1 free-tier split (500 MB per database; 2 of 10 free DBs)
 [[d1_databases]]
