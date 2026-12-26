@@ -16,12 +16,40 @@ export const POPOVER_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     padding: 10px 14px;
     background: #3730A3;
     color: #FAF9F5;
   }
-  .enf-word { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
+  .enf-head-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .enf-back {
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.14);
+    border: none;
+    color: #FAF9F5;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 4px 7px;
+    border-radius: 6px;
+  }
+  .enf-back:hover { background: rgba(255, 255, 255, 0.26); }
+  .enf-word {
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .enf-close {
+    flex-shrink: 0;
     background: transparent;
     border: none;
     color: #E0E7FF;
@@ -31,6 +59,51 @@ export const POPOVER_CSS = `
     border-radius: 6px;
   }
   .enf-close:hover { background: rgba(255,255,255,0.16); }
+  .enf-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    padding: 5px 14px;
+    background: #EEF2FF;
+    border-bottom: 1px solid #E0E7FF;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .enf-crumb {
+    background: transparent;
+    border: none;
+    padding: 1px 3px;
+    border-radius: 4px;
+    color: #4338CA;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .enf-crumb:hover {
+    background: #E0E7FF;
+    text-decoration: underline;
+  }
+  .enf-crumb-current {
+    color: #312E81;
+    font-weight: 700;
+    max-width: 115px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .enf-crumb-sep,
+  .enf-crumb-ellipsis {
+    color: #818CF8;
+    flex-shrink: 0;
+    user-select: none;
+  }
   .enf-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
   .enf-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .enf-ipa { font-family: ui-monospace, monospace; font-size: 11px; color: #57534E; }
@@ -44,9 +117,55 @@ export const POPOVER_CSS = `
   }
   .enf-audio:hover { background: #F5F5F4; }
   .enf-en { color: #292524; margin: 0; }
+  .enf-word-token {
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+  .enf-word-token:hover {
+    background: #EEF2FF;
+    color: #3730A3;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+  }
+  .enf-word-stop {
+    cursor: text;
+  }
+  .enf-root-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .enf-root-btn {
+    border: 1px solid #C7D2FE;
+    background: #FFFFFF;
+    color: #3730A3;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .enf-root-btn:hover {
+    background: #EEF2FF;
+    border-color: #A5B4FC;
+  }
   .enf-vi {
     margin: 0; padding: 7px 10px; border-radius: 10px;
     background: #EEF2FF; color: #312E81; font-weight: 500;
+  }
+  .enf-ctx-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .enf-ctx-label {
+    margin: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #78716C;
   }
   .enf-ctx {
     margin: 0; font-family: Georgia, serif; font-style: italic;
@@ -146,12 +265,18 @@ export const POPOVER_CSS = `
   .enf-ai-en { margin: 0; font-size: 11.5px; color: #4338CA; line-height: 1.4; }
   .enf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .enf-chip {
+    font-family: inherit;
     font-size: 11px;
     padding: 2px 7px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.85);
     color: #3730A3;
     border: 1px solid #C7D2FE;
+    cursor: pointer;
+  }
+  .enf-chip:hover {
+    background: #FFFFFF;
+    border-color: #818CF8;
   }
   @keyframes enf-shimmer {
     0% { background-position: 200% 0; }

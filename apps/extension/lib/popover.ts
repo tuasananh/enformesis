@@ -1,10 +1,25 @@
-import { pickRandomThinkingVerb, type LookupResponse } from '@enformesis/shared';
+import { pickRandomThinkingVerb } from '@enformesis/shared';
 import { playPronunciation } from './audioPlayer';
 import type {
   CaptureMessageResponse,
   EnrichMessageResponse,
   LookupMessageResponse,
 } from './messages';
+import {
+  createLookupFrame,
+  jumpToLookupFrame,
+  MAX_LOOKUP_DEPTH,
+  normalizeLookupTerm,
+  popLookupFrame,
+  pushLookupFrame,
+  type LookupFrame,
+} from './popoverHistory';
+import {
+  getSelectionTextInShadow,
+  renderBreadcrumbBar,
+  renderPopoverBody,
+  renderPopoverHead,
+} from './popoverRender';
 import { POPOVER_CSS } from './popoverStyles';
 import {
   readParaphrasePin,
@@ -14,6 +29,7 @@ import {
 } from './storage';
 
 const HOST_ID = 'enformesis-popover-host';
+const NAV_CLICK_COOLDOWN_MS = 320;
 let activeCleanup: (() => void) | null = null;
 
 export function closePopover() {
@@ -36,16 +52,45 @@ export interface PopoverTriggerPayload {
   mediaTimestampSec?: number | null;
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function isSameAsPinned(pin: PendingParaphrasePin | null, term: string): boolean {
+  return pin !== null && pin.phrase.trim().toLowerCase() === term.trim().toLowerCase();
+}
+
 export async function openLookupPopover(payload: PopoverTriggerPayload) {
   closePopover();
   const settings = await readSettings();
   let currentPin: PendingParaphrasePin | null = await readParaphrasePin();
 
+  const rootSource = {
+    sourceSite: payload.sourceSite || window.location.hostname.replace(/^www\./, ''),
+    sourceTitle: payload.sourceTitle || document.title,
+    sourceUrl: payload.sourceUrl || window.location.href,
+    mediaTimestampSec: payload.mediaTimestampSec ?? null,
+  };
+
+  let closed = false;
+  let lastNavigatedAt = 0;
+  let thinkingCleanup: (() => void) | null = null;
+  const thinkingMeta = new Map<number, { startedAt: number; verb: string }>();
+
+  const rootFrame = createLookupFrame({
+    term: payload.term,
+    contextSentence: payload.contextSentence,
+    parentTerm: null,
+  });
+  let stack: LookupFrame[] = [rootFrame];
+
   const host = document.createElement('div');
   host.id = HOST_ID;
   host.style.position = 'absolute';
   host.style.zIndex = '2147483647';
-  const top = payload.rect.bottom + window.scrollY + 8;
+  let currentTop = payload.rect.bottom + window.scrollY + 8;
   const left = Math.max(
     window.scrollX + 8,
     Math.min(
@@ -53,7 +98,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       window.scrollX + document.documentElement.clientWidth - 348,
     ),
   );
-  host.style.top = `${top}px`;
+  host.style.top = `${currentTop}px`;
   host.style.left = `${left}px`;
 
   const shadow = host.attachShadow({ mode: 'open' });
@@ -63,330 +108,214 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
 
   const card = document.createElement('div');
   card.className = 'enf-card';
-
   const head = document.createElement('div');
   head.className = 'enf-head';
-  const wordSpan = document.createElement('span');
-  wordSpan.className = 'enf-word';
-  wordSpan.textContent = payload.term;
-  const closeBtn = document.createElement('button');
-  closeBtn.className = 'enf-close';
-  closeBtn.textContent = '✕';
-  closeBtn.onclick = closePopover;
-  head.append(wordSpan, closeBtn);
-
+  const crumbsSlot = document.createElement('div');
   const body = document.createElement('div');
   body.className = 'enf-body';
-  body.innerHTML = '<p class="enf-en">Looking up IELTS dictionary…</p>';
-
   const actions = document.createElement('div');
   actions.className = 'enf-actions';
 
-  card.append(head, body, actions);
+  card.append(head, crumbsSlot, body, actions);
   shadow.appendChild(card);
   document.body.appendChild(host);
 
-  let lookupData: LookupResponse | null = null;
-  let emptyStateEl: HTMLParagraphElement | null = null;
-  let customEn: string | undefined;
-  let customVi: string | undefined;
-  let customCollocations: string[] | undefined;
+  const getCurrentFrame = (): LookupFrame => stack[stack.length - 1] ?? rootFrame;
+  const canClickNow = () => Date.now() - lastNavigatedAt > NAV_CLICK_COOLDOWN_MS;
 
-  const lookupRes = (await chrome.runtime.sendMessage({
-    type: 'LOOKUP_TERM',
-    term: payload.term,
-  })) as LookupMessageResponse;
+  const stopThinkingUi = () => {
+    thinkingCleanup?.();
+    thinkingCleanup = null;
+  };
 
-  body.replaceChildren();
-  if (lookupRes?.ok) {
-    lookupData = lookupRes.data;
-    const first = lookupData.entries[0];
-
-    const meta = document.createElement('div');
-    meta.className = 'enf-meta';
-    if (first?.pos) {
-      const posEl = document.createElement('span');
-      posEl.className = 'enf-pos';
-      posEl.textContent = first.pos;
-      meta.appendChild(posEl);
-    }
-    const preferredIpa =
-      settings.defaultAccent === 'us'
-        ? first?.ipa_us || first?.ipa_uk
-        : first?.ipa_uk || first?.ipa_us;
-    if (preferredIpa) {
-      const ipaEl = document.createElement('span');
-      ipaEl.className = 'enf-ipa';
-      ipaEl.textContent = preferredIpa;
-      meta.appendChild(ipaEl);
-    }
-    const audioBtn = document.createElement('button');
-    audioBtn.className = 'enf-audio';
-    const accentLabel = `🔊 ${settings.defaultAccent.toUpperCase()}`;
-    audioBtn.textContent = accentLabel;
-    audioBtn.onclick = () => {
-      audioBtn.disabled = true;
-      audioBtn.textContent = '🔊 …';
-      void playPronunciation(payload.term, settings.defaultAccent).then((result) => {
-        audioBtn.disabled = false;
-        audioBtn.textContent = accentLabel;
-        if (!result.ok) {
-          statusLine.className = 'enf-error';
-          statusLine.textContent = result.error;
-        }
-      });
-    };
-    meta.appendChild(audioBtn);
-    body.appendChild(meta);
-
-    if (first?.en_defs[0]) {
-      const enEl = document.createElement('p');
-      enEl.className = 'enf-en';
-      enEl.textContent = first.en_defs[0];
-      body.appendChild(enEl);
-    }
-    if (settings.showVietnamese && first?.vi_defs.length) {
-      const viEl = document.createElement('p');
-      viEl.className = 'enf-vi';
-      viEl.textContent = first.vi_defs.join('; ');
-      body.appendChild(viEl);
-    }
-    if (!first) {
-      const emptyEl = document.createElement('p');
-      emptyEl.className = 'enf-empty';
-      emptyEl.textContent = payload.contextSentence
-        ? 'No dictionary entry found — click ✨ AI to explain it in context.'
-        : 'No dictionary entry found — you can still save it to FSRS.';
-      body.appendChild(emptyEl);
-      emptyStateEl = emptyEl;
-    }
-  } else {
-    const errEl = document.createElement('p');
-    errEl.className = 'enf-error';
-    errEl.textContent = 'Offline or dictionary unavailable — you can still save to FSRS.';
-    body.appendChild(errEl);
-  }
-
-  if (payload.contextSentence) {
-    const ctxEl = document.createElement('p');
-    ctxEl.className = 'enf-ctx';
-    ctxEl.textContent = `“${payload.contextSentence}”`;
-    body.appendChild(ctxEl);
-  }
-
-  const statusLine = document.createElement('p');
-  statusLine.className = 'enf-status';
-  body.appendChild(statusLine);
-
-  const saveBtn = document.createElement('button');
-  saveBtn.className = 'enf-btn enf-btn-primary';
-  saveBtn.textContent = '+ Save to FSRS';
-  saveBtn.onclick = async () => {
-    saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving…';
-    const res = (await chrome.runtime.sendMessage({
-      type: 'CAPTURE_VOCAB',
-      term: payload.term,
-      lookup: lookupData,
-      enMeaning: customEn,
-      viMeaning: customVi,
-      collocations: customCollocations,
-      contextSentence: payload.contextSentence,
-      sourceSite: payload.sourceSite || window.location.hostname.replace(/^www\./, ''),
-      sourceTitle: payload.sourceTitle || document.title,
-      sourceUrl: payload.sourceUrl || window.location.href,
-      mediaTimestampSec: payload.mediaTimestampSec ?? null,
-    })) as CaptureMessageResponse;
-
-    if (res?.ok) {
-      saveBtn.textContent = 'Saved ✓';
-      statusLine.className = 'enf-status';
-      statusLine.textContent = res.message;
-    } else {
-      saveBtn.disabled = false;
-      saveBtn.textContent = 'Retry Save';
-      statusLine.className = 'enf-error';
-      statusLine.textContent = res?.error || 'Failed to save';
+  const clampViewport = () => {
+    const rect = card.getBoundingClientRect();
+    const overflow = rect.bottom - (window.innerHeight - 12);
+    if (overflow > 0) {
+      currentTop = Math.max(window.scrollY + 8, currentTop - overflow);
+      host.style.top = `${currentTop}px`;
     }
   };
 
-  const aiBtn = document.createElement('button');
-  aiBtn.className = 'enf-btn enf-btn-sec';
-  aiBtn.textContent = '✨ AI';
-  aiBtn.title = 'Get contextual IELTS meaning & paraphrases';
-  aiBtn.onclick = async () => {
-    if (!payload.contextSentence) {
-      statusLine.textContent = 'Highlight inside a sentence for AI context.';
+  const fetchLookupForFrame = async (frame: LookupFrame) => {
+    let lookupRes: LookupMessageResponse;
+    try {
+      lookupRes = (await chrome.runtime.sendMessage({
+        type: 'LOOKUP_TERM',
+        term: frame.term,
+      })) as LookupMessageResponse;
+    } catch {
+      lookupRes = { ok: false, error: 'Lookup failed' };
+    }
+    if (closed) return;
+
+    frame.lookupState = lookupRes?.ok ? 'loaded' : 'error';
+    frame.lookupData = lookupRes?.ok ? lookupRes.data : null;
+    if (getCurrentFrame().id === frame.id) renderCurrentFrame();
+  };
+
+  const drillIntoWord = (rawWord: string, contextSentence: string) => {
+    const current = getCurrentFrame();
+    const result = pushLookupFrame(stack, {
+      term: rawWord,
+      contextSentence,
+      parentTerm: current.term,
+    });
+
+    if (result.hitDepthLimit) {
+      current.statusMessage = null;
+      current.errorMessage = `Reached max lookup depth (${MAX_LOOKUP_DEPTH}). Press ← to go back.`;
+      renderCurrentFrame();
       return;
     }
-    statusLine.className = 'enf-status';
-    statusLine.textContent = '';
-    aiBtn.disabled = true;
-    aiBtn.textContent = '✦ Thinking';
+    if (!result.navigated) return;
 
-    let currentVerb = pickRandomThinkingVerb();
-    const startedAt = Date.now();
-    const thinkingEl = document.createElement('div');
-    thinkingEl.className = 'enf-thinking';
-    const left = document.createElement('span');
-    left.className = 'enf-thinking-left';
-    const spinner = document.createElement('span');
-    spinner.className = 'enf-spin';
-    spinner.textContent = '✦';
-    const verbText = document.createElement('span');
-    verbText.textContent = `${currentVerb}…`;
-    left.append(spinner, verbText);
-    const elapsedEl = document.createElement('span');
-    elapsedEl.className = 'enf-elapsed';
-    elapsedEl.textContent = '0.0s';
-    thinkingEl.append(left, elapsedEl);
-    body.insertBefore(thinkingEl, statusLine);
+    stack = result.stack;
+    lastNavigatedAt = Date.now();
+    renderCurrentFrame();
+    if (result.reusedIndex === null) void fetchLookupForFrame(getCurrentFrame());
+  };
 
-    const verbTimer = window.setInterval(() => {
-      currentVerb = pickRandomThinkingVerb(currentVerb);
-      verbText.textContent = `${currentVerb}…`;
-    }, 1350);
-    const clockTimer = window.setInterval(() => {
-      elapsedEl.textContent = `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
-    }, 200);
+  const stepBack = () => {
+    const next = popLookupFrame(stack);
+    if (next === stack) return;
+    stack = next;
+    lastNavigatedAt = Date.now();
+    renderCurrentFrame();
+  };
 
-    const stopThinking = () => {
-      window.clearInterval(verbTimer);
-      window.clearInterval(clockTimer);
-      thinkingEl.remove();
-      if (activeCleanup === stopThinking) {
-        activeCleanup = null;
-      }
-    };
-    activeCleanup = stopThinking;
+  const jumpTo = (index: number) => {
+    const next = jumpToLookupFrame(stack, index);
+    if (next === stack) return;
+    stack = next;
+    lastNavigatedAt = Date.now();
+    renderCurrentFrame();
+  };
+
+  body.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    const selected = normalizeLookupTerm(getSelectionTextInShadow(shadow));
+    if (!selected) return;
+    const current = getCurrentFrame();
+    const firstDef = current.lookupData?.entries[0]?.en_defs[0];
+    drillIntoWord(selected, firstDef || current.contextSentence);
+  });
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (closed || stack.length <= 1) return;
+    if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
+    if (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      stepBack();
+    }
+  };
+  document.addEventListener('keydown', handleKeyDown);
+
+  activeCleanup = () => {
+    closed = true;
+    stopThinkingUi();
+    document.removeEventListener('keydown', handleKeyDown);
+  };
+
+  const clearPin = async (showMessage: boolean) => {
+    await writeParaphrasePin(null);
+    currentPin = null;
+    if (closed) return;
+    if (showMessage) {
+      const current = getCurrentFrame();
+      current.errorMessage = null;
+      current.statusMessage = 'Unpinned paraphrase phrase.';
+    }
+    renderCurrentFrame();
+  };
+
+  const runAiEnrichment = async (frame: LookupFrame) => {
+    if (!frame.contextSentence) {
+      frame.errorMessage = null;
+      frame.statusMessage = 'Highlight inside a sentence for AI context.';
+      renderCurrentFrame();
+      return;
+    }
+    frame.statusMessage = null;
+    frame.errorMessage = null;
+    frame.aiState = 'loading';
+    thinkingMeta.set(frame.id, { startedAt: Date.now(), verb: pickRandomThinkingVerb() });
+    renderCurrentFrame();
 
     let res: EnrichMessageResponse;
     try {
       res = (await chrome.runtime.sendMessage({
         type: 'ENRICH_TERM',
-        term: payload.term,
-        contextSentence: payload.contextSentence,
+        term: frame.term,
+        contextSentence: frame.contextSentence,
       })) as EnrichMessageResponse;
     } catch (err) {
       res = { ok: false, error: err instanceof Error ? err.message : 'Extension error' };
-    } finally {
-      stopThinking();
     }
+
+    thinkingMeta.delete(frame.id);
+    if (closed) return;
 
     if (res?.ok) {
-      emptyStateEl?.remove();
-      emptyStateEl = null;
-      customEn = res.data.contextual_en_meaning;
-      customVi = res.data.contextual_vi_meaning;
-      customCollocations = res.data.collocations;
-
-      const aiBox = document.createElement('div');
-      aiBox.className = 'enf-ai-box';
-      const viEl = document.createElement('p');
-      viEl.className = 'enf-ai-vi';
-      viEl.textContent = res.data.contextual_vi_meaning;
-      aiBox.appendChild(viEl);
-
-      if (res.data.contextual_en_meaning) {
-        const enEl = document.createElement('p');
-        enEl.className = 'enf-ai-en';
-        enEl.textContent = res.data.contextual_en_meaning;
-        aiBox.appendChild(enEl);
-      }
-
-      if (res.data.ielts_paraphrases.length > 0) {
-        const chips = document.createElement('div');
-        chips.className = 'enf-chips';
-        for (const p of res.data.ielts_paraphrases.slice(0, 4)) {
-          const chip = document.createElement('span');
-          chip.className = 'enf-chip';
-          chip.textContent = `≈ ${p}`;
-          chips.appendChild(chip);
-        }
-        aiBox.appendChild(chips);
-      }
-
-      body.insertBefore(aiBox, statusLine);
-      aiBtn.textContent = '✨ Done';
+      frame.aiState = 'done';
+      frame.aiResult = res.data;
     } else {
-      aiBtn.disabled = false;
-      aiBtn.textContent = '✨ AI';
-      statusLine.className = 'enf-error';
-      statusLine.textContent = res?.error || 'Pair extension for AI context.';
+      frame.aiState = 'idle';
+      frame.errorMessage = res?.error || 'Pair extension for AI context.';
     }
+    if (getCurrentFrame().id === frame.id) renderCurrentFrame();
   };
 
-  // Paraphrase Pair pin / unpin / link controls
-  const paraBtn = document.createElement('button');
-  paraBtn.className = 'enf-btn enf-btn-sec';
-  let pinBarEl: HTMLDivElement | null = null;
+  const handleSave = async (frame: LookupFrame) => {
+    frame.saveLabel = 'Saving…';
+    renderCurrentFrame();
+    const res = (await chrome.runtime.sendMessage({
+      type: 'CAPTURE_VOCAB',
+      term: frame.term,
+      lookup: frame.lookupData,
+      enMeaning: frame.aiResult?.contextual_en_meaning,
+      viMeaning: frame.aiResult?.contextual_vi_meaning,
+      collocations: frame.aiResult?.collocations,
+      contextSentence: frame.contextSentence,
+      sourceSite: rootSource.sourceSite,
+      sourceTitle: rootSource.sourceTitle,
+      sourceUrl: rootSource.sourceUrl,
+      mediaTimestampSec: rootSource.mediaTimestampSec,
+    })) as CaptureMessageResponse;
+    if (closed) return;
 
-  const isSameAsPinned = (pin: PendingParaphrasePin | null) =>
-    pin !== null && pin.phrase.trim().toLowerCase() === payload.term.trim().toLowerCase();
-
-  const clearPin = async (showMessage: boolean) => {
-    await writeParaphrasePin(null);
-    currentPin = null;
-    syncPinUi();
-    if (showMessage) {
-      statusLine.className = 'enf-status';
-      statusLine.textContent = 'Unpinned paraphrase phrase.';
-    }
-  };
-
-  const syncPinUi = () => {
-    pinBarEl?.remove();
-    pinBarEl = null;
-
-    if (!currentPin) {
-      paraBtn.textContent = '📌 Pair';
-      paraBtn.title = 'Pin as Passage phrase to link with a Question paraphrase';
-      return;
-    }
-
-    const bar = document.createElement('div');
-    bar.className = 'enf-pin-bar';
-    const label = document.createElement('span');
-    label.className = 'enf-pin-text';
-    label.textContent = `📌 Pinned: “${currentPin.phrase}”`;
-    const cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button';
-    cancelBtn.className = 'enf-pin-cancel';
-    cancelBtn.textContent = '✕ Cancel';
-    cancelBtn.onclick = () => void clearPin(true);
-    bar.append(label, cancelBtn);
-    body.insertBefore(bar, statusLine);
-    pinBarEl = bar;
-
-    if (isSameAsPinned(currentPin)) {
-      paraBtn.textContent = '✕ Unpin';
-      paraBtn.title = 'Cancel pinned phrase';
+    if (res?.ok) {
+      frame.saved = true;
+      frame.saveLabel = 'Saved ✓';
+      frame.errorMessage = null;
+      frame.statusMessage = res.message;
     } else {
-      paraBtn.textContent = '🔗 Link Pair';
-      paraBtn.title = `Link with pinned "${currentPin.phrase}"`;
+      frame.saveLabel = 'Retry Save';
+      frame.statusMessage = null;
+      frame.errorMessage = res?.error || 'Failed to save';
     }
+    if (getCurrentFrame().id === frame.id) renderCurrentFrame();
   };
 
-  syncPinUi();
-
-  paraBtn.onclick = async () => {
+  const handlePair = async (frame: LookupFrame) => {
     if (!currentPin) {
       const nextPin: PendingParaphrasePin = {
-        phrase: payload.term,
-        context: payload.contextSentence,
-        sourceTitle: payload.sourceTitle || document.title,
-        sourceUrl: payload.sourceUrl || window.location.href,
+        phrase: frame.term,
+        context: frame.contextSentence,
+        sourceTitle: rootSource.sourceTitle,
+        sourceUrl: rootSource.sourceUrl,
         pinnedAt: Date.now(),
       };
       await writeParaphrasePin(nextPin);
+      if (closed) return;
       currentPin = nextPin;
-      syncPinUi();
-      statusLine.className = 'enf-status';
-      statusLine.textContent = `Pinned “${payload.term}” — select the matching phrase, or click Unpin.`;
+      frame.errorMessage = null;
+      frame.statusMessage = `Pinned “${frame.term}” — select the matching phrase, or click Unpin.`;
+      renderCurrentFrame();
       return;
     }
 
-    if (isSameAsPinned(currentPin)) {
+    if (isSameAsPinned(currentPin, frame.term)) {
       await clearPin(true);
       return;
     }
@@ -394,25 +323,102 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     const res = (await chrome.runtime.sendMessage({
       type: 'CAPTURE_PARAPHRASE',
       passagePhrase: currentPin.phrase,
-      questionPhrase: payload.term,
+      questionPhrase: frame.term,
       passageContext: currentPin.context,
-      questionContext: payload.contextSentence,
+      questionContext: frame.contextSentence,
       skill: 'reading',
-      sourceSite: payload.sourceSite || window.location.hostname.replace(/^www\./, ''),
-      sourceTitle: payload.sourceTitle || document.title,
-      sourceUrl: payload.sourceUrl || window.location.href,
+      sourceSite: rootSource.sourceSite,
+      sourceTitle: rootSource.sourceTitle,
+      sourceUrl: rootSource.sourceUrl,
     })) as CaptureMessageResponse;
+    if (closed) return;
 
     if (res?.ok) {
       await clearPin(false);
-      statusLine.className = 'enf-status';
-      statusLine.textContent = res.message;
-      paraBtn.textContent = 'Linked ✓';
+      frame.errorMessage = null;
+      frame.statusMessage = res.message;
+      renderCurrentFrame();
     } else {
-      statusLine.className = 'enf-error';
-      statusLine.textContent = res?.error || 'Pair failed';
+      frame.statusMessage = null;
+      frame.errorMessage = res?.error || 'Pair failed';
+      renderCurrentFrame();
     }
   };
 
-  actions.append(saveBtn, aiBtn, paraBtn);
+  const renderCurrentFrame = () => {
+    if (closed) return;
+    stopThinkingUi();
+    const frame = getCurrentFrame();
+
+    renderPopoverHead(head, stack, stepBack, closePopover);
+
+    crumbsSlot.replaceChildren();
+    const crumbBar = renderBreadcrumbBar(stack, jumpTo);
+    if (crumbBar) crumbsSlot.appendChild(crumbBar);
+
+    thinkingCleanup = renderPopoverBody({
+      body,
+      frame,
+      stack,
+      settings,
+      shadow,
+      currentPin,
+      thinkingMeta,
+      canClickNow,
+      onPlayAudio: (audioBtn, accentLabel) => {
+        audioBtn.disabled = true;
+        audioBtn.textContent = '🔊 …';
+        void playPronunciation(frame.term, settings.defaultAccent).then((result) => {
+          if (closed || getCurrentFrame().id !== frame.id) return;
+          audioBtn.disabled = false;
+          audioBtn.textContent = accentLabel;
+          if (!result.ok) {
+            frame.statusMessage = null;
+            frame.errorMessage = result.error;
+            renderCurrentFrame();
+          }
+        });
+      },
+      onDrillWord: drillIntoWord,
+      onCancelPin: () => void clearPin(true),
+    });
+
+    actions.replaceChildren();
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'enf-btn enf-btn-primary';
+    saveBtn.textContent = frame.saveLabel;
+    saveBtn.disabled = frame.saved || frame.saveLabel === 'Saving…';
+    saveBtn.onclick = () => void handleSave(frame);
+
+    const aiBtn = document.createElement('button');
+    aiBtn.type = 'button';
+    aiBtn.className = 'enf-btn enf-btn-sec';
+    aiBtn.textContent =
+      frame.aiState === 'loading' ? '✦ Thinking' : frame.aiState === 'done' ? '✨ Done' : '✨ AI';
+    aiBtn.disabled = frame.aiState !== 'idle';
+    aiBtn.title = 'Get contextual IELTS meaning & paraphrases';
+    aiBtn.onclick = () => void runAiEnrichment(frame);
+
+    const paraBtn = document.createElement('button');
+    paraBtn.type = 'button';
+    paraBtn.className = 'enf-btn enf-btn-sec';
+    if (!currentPin) {
+      paraBtn.textContent = '📌 Pair';
+      paraBtn.title = 'Pin as Passage phrase to link with a Question paraphrase';
+    } else if (isSameAsPinned(currentPin, frame.term)) {
+      paraBtn.textContent = '✕ Unpin';
+      paraBtn.title = 'Cancel pinned phrase';
+    } else {
+      paraBtn.textContent = '🔗 Link Pair';
+      paraBtn.title = `Link with pinned “${currentPin.phrase}”`;
+    }
+    paraBtn.onclick = () => void handlePair(frame);
+
+    actions.append(saveBtn, aiBtn, paraBtn);
+    clampViewport();
+  };
+
+  renderCurrentFrame();
+  void fetchLookupForFrame(rootFrame);
 }

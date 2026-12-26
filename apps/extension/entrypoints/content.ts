@@ -24,6 +24,9 @@ export default defineContentScript({
     });
 
     const handleDblClick = async (e: MouseEvent) => {
+      const host = getPopoverHost();
+      if (host && e.composedPath().includes(host)) return;
+
       const settings = await readSettings();
       if (!settings.doubleClickEnabled) return;
       // Respect Study4 Exam Mode quiet guard unless Shift is held
