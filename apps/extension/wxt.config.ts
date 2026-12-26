@@ -14,6 +14,7 @@ export default defineConfig({
       '1-click IELTS Listening & Reading vocabulary, paraphrase pair, and Study4 mistake capture synced to unlimited FSRS.',
     permissions: ['storage', 'activeTab', 'contextMenus', 'alarms'],
     host_permissions: [
+      'https://enformesis-api.iamkilkuwu.workers.dev/*',
       'http://localhost:8787/*',
       'http://127.0.0.1:8787/*',
       'https://study4.com/*',

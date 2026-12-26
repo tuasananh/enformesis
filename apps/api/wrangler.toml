@@ -11,22 +11,25 @@ binding = 'ASSETS'
 not_found_handling = 'single-page-application'
 run_worker_first = ['/api/*']
 
+[observability]
+enabled = true
+
 # Dual D1 free-tier split (500 MB per database; 2 of 10 free DBs)
 [[d1_databases]]
 binding = 'USER_DB'
 database_name = 'enformesis-user-db'
-database_id = '00000000-0000-0000-0000-000000000001'
+database_id = 'a00807ed-a7e7-48d5-9b1c-21e3c3918046'
 migrations_dir = 'migrations/user'
 
 [[d1_databases]]
 binding = 'DICT_DB'
 database_name = 'enformesis-dict-db'
-database_id = '00000000-0000-0000-0000-000000000002'
+database_id = '37ac63df-b2b6-43e6-9c35-b70b67ea1c97'
 migrations_dir = 'migrations/dict'
 
 [vars]
-PWA_ORIGIN = 'http://localhost:5173'
-API_ORIGIN = 'http://localhost:8787'
+PWA_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev'
+API_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev'
 DAILY_GEMINI_GLOBAL_CAP = '400'
 DAILY_GEMINI_USER_CAP = '20'
 ALLOWED_EXTENSION_IDS = ''

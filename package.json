@@ -25,7 +25,10 @@
     "check:fast": "pnpm lint:oxlint && turbo run typecheck test --affected",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm knip && pnpm arch && pnpm test",
     "db:migrate:local": "pnpm --filter @enformesis/api db:migrate:local",
-    "db:seed:local": "pnpm --filter @enformesis/api db:seed:local"
+    "db:seed:local": "pnpm --filter @enformesis/api db:seed:local",
+    "db:migrate:remote": "pnpm --filter @enformesis/api db:migrate:remote",
+    "db:seed:remote": "pnpm --filter @enformesis/api db:seed:remote",
+    "deploy": "pnpm --filter @enformesis/pwa build && pnpm --filter @enformesis/api deploy"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

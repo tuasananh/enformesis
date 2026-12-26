@@ -9,7 +9,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply USER_DB --local -y && wrangler d1 migrations apply DICT_DB --local -y",
-    "db:seed:local": "wrangler d1 execute DICT_DB --local --file=./migrations/dict/0002_seed_core_ielts.sql"
+    "db:seed:local": "wrangler d1 execute DICT_DB --local --file=./migrations/dict/0002_seed_core_ielts.sql",
+    "db:migrate:remote": "wrangler d1 migrations apply USER_DB --remote && wrangler d1 migrations apply DICT_DB --remote",
+    "db:seed:remote": "wrangler d1 execute DICT_DB --remote --file=./migrations/dict/0002_seed_core_ielts.sql",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@enformesis/shared": "workspace:*",
