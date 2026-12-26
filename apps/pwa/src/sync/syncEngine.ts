@@ -51,6 +51,7 @@ async function applyPullChanges(
   database: EnformesisDB,
   userId: string,
   pull: SyncPullResponse,
+  commitHeadSeq: boolean,
 ): Promise<void> {
   await database.transaction(
     'rw',
@@ -73,16 +74,22 @@ async function applyPullChanges(
         await database.review_logs.bulkPut(pull.changes.review_logs);
 
       const meta = await getOrCreateSyncMeta(userId, database);
+      const shouldApplySettings =
+        pull.settings !== null && pull.settings.settings_updated_at >= meta.settingsUpdatedAt;
       await database.sync_meta.put({
         ...meta,
-        lastSyncSeq: pull.headSeq,
-        lastSyncedAt: pull.serverTime,
-        ...(pull.settings
+        ...(commitHeadSeq
+          ? {
+              lastSyncSeq: pull.headSeq,
+              lastSyncedAt: pull.serverTime,
+            }
+          : {}),
+        ...(shouldApplySettings && pull.settings
           ? {
               timezone: pull.settings.timezone,
               dayStart: pull.settings.day_start,
               fsrsParams: pull.settings.fsrs_params,
-              preferences: pull.settings.preferences,
+              preferences: { ...meta.preferences, ...pull.settings.preferences },
               settingsUpdatedAt: pull.settings.settings_updated_at,
             }
           : {}),
@@ -169,11 +176,13 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
     );
   }
 
-  // 2. Pull incremental deltas via monotonic sync_seq
+  // 2. Pull incremental deltas via monotonic sync_seq + opaque keyset cursor
+  let cursor: string | null = null;
   while (true) {
     const meta = await getOrCreateSyncMeta(userId, database);
+    const cursorQuery = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
     const pullRes = await fetchWithRefresh(
-      `/api/sync/pull?since_seq=${meta.lastSyncSeq}&limit=500`,
+      `/api/sync/pull?since_seq=${meta.lastSyncSeq}&limit=500${cursorQuery}`,
     );
     if (!pullRes.ok) throw new Error(`sync_pull_${pullRes.status}`);
 
@@ -181,6 +190,7 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
 
     if (pullData.resetRequired) {
       await database.sync_meta.put({ ...meta, lastSyncSeq: 0 });
+      cursor = null;
       continue;
     }
 
@@ -189,8 +199,10 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
       break;
     }
 
-    await applyPullChanges(database, userId, pullData);
+    await applyPullChanges(database, userId, pullData, !pullData.hasMore);
     if (!pullData.hasMore) break;
+    if (!pullData.nextCursor) throw new Error('sync_pull_missing_cursor');
+    cursor = pullData.nextCursor;
   }
 }
 

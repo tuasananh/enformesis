@@ -4,6 +4,7 @@ import {
   DEFAULT_FSRS_PARAMS,
   MigrateGuestRequestSchema,
   SyncPushRequestSchema,
+  UserPreferencesSchema,
   type SyncedUserSettings,
   type SyncPullResponse,
   type SyncPushResponse,
@@ -12,6 +13,7 @@ import { getRequiredAuth, requireAuth } from '../lib/authMiddleware.js';
 import type { AppEnv } from '../lib/env.js';
 import { applyReviewLog, upsertCard } from './sync/cardMutations.js';
 import { upsertMistake, upsertParaphrasePair, upsertVocabEntry } from './sync/entityUpserts.js';
+import { decodePullCursor, fetchPullPage } from './sync/pullCursor.js';
 import {
   allocateSyncSeq,
   clampClientTs,
@@ -38,6 +40,11 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
     500,
     Math.max(1, Number.parseInt(c.req.query('limit') || '500', 10) || 500),
   );
+  const rawCursor = c.req.query('cursor')?.trim();
+  const cursor = rawCursor ? decodePullCursor(rawCursor) : null;
+  if (rawCursor && !cursor) {
+    return c.json({ error: 'invalid_sync_cursor' }, 400);
+  }
   const serverTime = Date.now();
 
   const user = await c.env.USER_DB.prepare(
@@ -68,6 +75,7 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
       resetRequired: true,
       headSeq: user.sync_seq,
       hasMore: false,
+      nextCursor: null,
       settings: null,
       planTier: user.plan_tier,
       changes: {
@@ -82,7 +90,7 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
   }
 
   // 1-read fast path when nothing changed since last sync
-  if (user.sync_seq === sinceSeq) {
+  if (!cursor && user.sync_seq === sinceSeq) {
     const resp: SyncPullResponse = {
       schemaVersion: 1,
       serverTime,
@@ -90,6 +98,7 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
       resetRequired: false,
       headSeq: user.sync_seq,
       hasMore: false,
+      nextCursor: null,
       settings: null,
       planTier: user.plan_tier,
       changes: {
@@ -103,48 +112,16 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
     return c.json(resp);
   }
 
-  const upperSeq = user.sync_seq;
-  const pageLimit = limit + 1;
-
-  // Single atomic db.batch() snapshot bounded by sync_seq <= upperSeq
-  const [mistakesRes, vocabRes, paraRes, cardsRes, logsRes] = await c.env.USER_DB.batch([
-    c.env.USER_DB.prepare(
-      `SELECT * FROM mistakes WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
-    ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
-    c.env.USER_DB.prepare(
-      `SELECT * FROM vocab_entries WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
-    ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
-    c.env.USER_DB.prepare(
-      `SELECT * FROM paraphrase_pairs WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
-    ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
-    c.env.USER_DB.prepare(
-      `SELECT * FROM cards WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
-    ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
-    c.env.USER_DB.prepare(
-      `SELECT * FROM review_logs WHERE user_id = ? AND sync_seq > ? AND sync_seq <= ? ORDER BY sync_seq ASC LIMIT ?`,
-    ).bind(auth.userId, sinceSeq, upperSeq, pageLimit),
-  ]);
-
-  const rawMistakes = (mistakesRes?.results ?? []) as Record<string, unknown>[];
-  const rawVocab = (vocabRes?.results ?? []) as Record<string, unknown>[];
-  const rawPara = (paraRes?.results ?? []) as Record<string, unknown>[];
-  const rawCards = (cardsRes?.results ?? []) as Record<string, unknown>[];
-  const rawLogs = (logsRes?.results ?? []) as Record<string, unknown>[];
-
-  const hasMore =
-    rawMistakes.length > limit ||
-    rawVocab.length > limit ||
-    rawPara.length > limit ||
-    rawCards.length > limit ||
-    rawLogs.length > limit;
+  const upperSeq = cursor ? Math.min(cursor.upperSeq, user.sync_seq) : user.sync_seq;
+  const page = await fetchPullPage(c.env.USER_DB, auth.userId, sinceSeq, upperSeq, limit, cursor);
 
   const settings: SyncedUserSettings | null =
-    sinceSeq === 0 || user.settings_sync_seq > sinceSeq
+    !cursor && (sinceSeq === 0 || user.settings_sync_seq > sinceSeq)
       ? {
           timezone: user.timezone,
           day_start: user.day_start,
           fsrs_params: { ...DEFAULT_FSRS_PARAMS, ...JSON.parse(user.fsrs_params_json) },
-          preferences: JSON.parse(user.preferences_json),
+          preferences: UserPreferencesSchema.parse(JSON.parse(user.preferences_json)),
           settings_updated_at: user.settings_updated_at,
         }
       : null;
@@ -155,15 +132,16 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
     upToDate: false,
     resetRequired: false,
     headSeq: upperSeq,
-    hasMore,
+    hasMore: page.hasMore,
+    nextCursor: page.nextCursor,
     settings,
     planTier: user.plan_tier,
     changes: {
-      mistakes: rawMistakes.slice(0, limit).map(rowToMistake),
-      vocab_entries: rawVocab.slice(0, limit).map(rowToVocabEntry),
-      paraphrase_pairs: rawPara.slice(0, limit).map(rowToParaphrasePair),
-      cards: rawCards.slice(0, limit).map(rowToCard),
-      review_logs: rawLogs.slice(0, limit).map(rowToReviewLog),
+      mistakes: page.rows.mistakes.map(rowToMistake),
+      vocab_entries: page.rows.vocab_entries.map(rowToVocabEntry),
+      paraphrase_pairs: page.rows.paraphrase_pairs.map(rowToParaphrasePair),
+      cards: page.rows.cards.map(rowToCard),
+      review_logs: page.rows.review_logs.map(rowToReviewLog),
     },
   };
 

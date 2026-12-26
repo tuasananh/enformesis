@@ -345,6 +345,7 @@ export const SyncPullResponseSchema = z.object({
   resetRequired: z.boolean(),
   headSeq: z.number().int(),
   hasMore: z.boolean(),
+  nextCursor: z.string().nullable().optional().default(null),
   settings: SyncedUserSettingsSchema.nullable(),
   planTier: z.enum(PLAN_TIER_VALUES),
   changes: z.object({
