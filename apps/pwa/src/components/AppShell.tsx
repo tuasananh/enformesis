@@ -69,7 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh flex flex-col md:flex-row bg-paper dark:bg-slate-950 text-ink dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-60 md:flex-col border-r border-stone-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 backdrop-blur px-4 py-6 shrink-0">
+      <aside className="hidden md:flex md:sticky md:top-0 md:h-dvh md:self-start md:w-60 md:flex-col overflow-y-auto border-r border-stone-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 backdrop-blur px-4 py-6 shrink-0">
         <div className="flex items-center gap-2.5 px-2 mb-8">
           <div className="h-8 w-8 rounded-lg bg-oxford text-white flex items-center justify-center font-bold text-sm shadow-xs">
             E
