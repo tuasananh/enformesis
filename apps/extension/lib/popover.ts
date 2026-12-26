@@ -4,136 +4,16 @@ import type {
   EnrichMessageResponse,
   LookupMessageResponse,
 } from './messages';
-import { readParaphrasePin, readSettings, writeParaphrasePin } from './storage';
+import { POPOVER_CSS } from './popoverStyles';
+import {
+  readParaphrasePin,
+  readSettings,
+  writeParaphrasePin,
+  type PendingParaphrasePin,
+} from './storage';
 
 const HOST_ID = 'enformesis-popover-host';
 let activeCleanup: (() => void) | null = null;
-
-const POPOVER_CSS = `
-  :host { all: initial; }
-  .enf-card {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    width: 332px;
-    background: #FAF9F5;
-    color: #1C1917;
-    border: 1px solid #E7E5E4;
-    border-radius: 16px;
-    box-shadow: 0 18px 40px rgba(28, 25, 23, 0.18);
-    overflow: hidden;
-    font-size: 13px;
-    line-height: 1.45;
-  }
-  .enf-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 14px;
-    background: #3730A3;
-    color: #FAF9F5;
-  }
-  .enf-word { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
-  .enf-close {
-    background: transparent;
-    border: none;
-    color: #E0E7FF;
-    cursor: pointer;
-    font-size: 15px;
-    padding: 2px 6px;
-    border-radius: 6px;
-  }
-  .enf-close:hover { background: rgba(255,255,255,0.16); }
-  .enf-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
-  .enf-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .enf-ipa { font-family: ui-monospace, monospace; font-size: 11px; color: #57534E; }
-  .enf-pos {
-    font-size: 10px; font-weight: 600; text-transform: uppercase;
-    padding: 2px 6px; border-radius: 999px; background: #EEF2FF; color: #3730A3;
-  }
-  .enf-audio {
-    border: 1px solid #D6D3D1; background: #FFF; border-radius: 999px;
-    font-size: 11px; padding: 2px 8px; cursor: pointer; color: #1C1917;
-  }
-  .enf-audio:hover { background: #F5F5F4; }
-  .enf-en { color: #292524; margin: 0; }
-  .enf-vi {
-    margin: 0; padding: 7px 10px; border-radius: 10px;
-    background: #EEF2FF; color: #312E81; font-weight: 500;
-  }
-  .enf-ctx {
-    margin: 0; font-family: Georgia, serif; font-style: italic;
-    font-size: 12px; color: #57534E;
-  }
-  .enf-actions {
-    display: flex; gap: 6px; padding: 10px 14px;
-    border-top: 1px solid #E7E5E4; background: #FFFFFF;
-  }
-  .enf-btn {
-    flex: 1; border: none; border-radius: 10px; padding: 8px 10px;
-    font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-  .enf-btn-primary { background: #3730A3; color: #FFFFFF; }
-  .enf-btn-primary:hover { background: #312E81; }
-  .enf-btn-primary:disabled { opacity: 0.6; cursor: default; }
-  .enf-btn-sec { background: #F5F5F4; color: #1C1917; border: 1px solid #E7E5E4; }
-  .enf-btn-sec:hover { background: #E7E5E4; }
-  .enf-status { font-size: 11px; color: #059669; font-weight: 600; margin: 0; }
-  .enf-error { font-size: 11px; color: #DC2626; margin: 0; }
-  .enf-thinking {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 11px;
-    border-radius: 10px;
-    background: linear-gradient(90deg, #EEF2FF 0%, #E0E7FF 50%, #EEF2FF 100%);
-    background-size: 200% 100%;
-    animation: enf-shimmer 1.6s ease-in-out infinite;
-    color: #3730A3;
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .enf-thinking-left { display: flex; align-items: center; gap: 6px; }
-  .enf-spin {
-    display: inline-block;
-    animation: enf-pulse-spin 1.4s linear infinite;
-    font-size: 13px;
-  }
-  .enf-elapsed {
-    font-family: ui-monospace, monospace;
-    font-size: 11px;
-    color: #6366F1;
-    font-weight: 500;
-  }
-  .enf-ai-box {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 9px 11px;
-    border-radius: 11px;
-    background: #EEF2FF;
-    color: #312E81;
-  }
-  .enf-ai-vi { margin: 0; font-weight: 600; font-size: 12.5px; line-height: 1.45; }
-  .enf-ai-en { margin: 0; font-size: 11.5px; color: #4338CA; line-height: 1.4; }
-  .enf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .enf-chip {
-    font-size: 11px;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.85);
-    color: #3730A3;
-    border: 1px solid #C7D2FE;
-  }
-  @keyframes enf-shimmer {
-    0% { background-position: 200% 0; }
-    100% { background-position: -200% 0; }
-  }
-  @keyframes enf-pulse-spin {
-    0% { transform: rotate(0deg) scale(1); }
-    50% { transform: rotate(180deg) scale(1.15); }
-    100% { transform: rotate(360deg) scale(1); }
-  }
-`;
 
 export function closePopover() {
   activeCleanup?.();
@@ -180,7 +60,7 @@ export interface PopoverTriggerPayload {
 export async function openLookupPopover(payload: PopoverTriggerPayload) {
   closePopover();
   const settings = await readSettings();
-  const existingPin = await readParaphrasePin();
+  let currentPin: PendingParaphrasePin | null = await readParaphrasePin();
 
   const host = document.createElement('div');
   host.id = HOST_ID;
@@ -315,6 +195,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
 
     if (res?.ok) {
       saveBtn.textContent = 'Saved ✓';
+      statusLine.className = 'enf-status';
       statusLine.textContent = res.message;
     } else {
       saveBtn.disabled = false;
@@ -338,7 +219,6 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     aiBtn.disabled = true;
     aiBtn.textContent = '✦ Thinking';
 
-    // Animated Claude-style thinking indicator with rotating playful verbs & live timer
     let currentVerb = pickRandomThinkingVerb();
     const startedAt = Date.now();
     const thinkingEl = document.createElement('div');
@@ -429,39 +309,96 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     }
   };
 
+  // Paraphrase Pair pin / unpin / link controls
   const paraBtn = document.createElement('button');
   paraBtn.className = 'enf-btn enf-btn-sec';
-  paraBtn.textContent = existingPin ? '🔗 Link Pair' : '📌 Pair';
-  paraBtn.title = existingPin
-    ? `Link with pinned "${existingPin.phrase}"`
-    : 'Pin as Passage phrase to link with a Question paraphrase';
+  let pinBarEl: HTMLDivElement | null = null;
+
+  const isSameAsPinned = (pin: PendingParaphrasePin | null) =>
+    pin !== null && pin.phrase.trim().toLowerCase() === payload.term.trim().toLowerCase();
+
+  const clearPin = async (showMessage: boolean) => {
+    await writeParaphrasePin(null);
+    currentPin = null;
+    syncPinUi();
+    if (showMessage) {
+      statusLine.className = 'enf-status';
+      statusLine.textContent = 'Unpinned paraphrase phrase.';
+    }
+  };
+
+  const syncPinUi = () => {
+    pinBarEl?.remove();
+    pinBarEl = null;
+
+    if (!currentPin) {
+      paraBtn.textContent = '📌 Pair';
+      paraBtn.title = 'Pin as Passage phrase to link with a Question paraphrase';
+      return;
+    }
+
+    const bar = document.createElement('div');
+    bar.className = 'enf-pin-bar';
+    const label = document.createElement('span');
+    label.className = 'enf-pin-text';
+    label.textContent = `📌 Pinned: “${currentPin.phrase}”`;
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'enf-pin-cancel';
+    cancelBtn.textContent = '✕ Cancel';
+    cancelBtn.onclick = () => void clearPin(true);
+    bar.append(label, cancelBtn);
+    body.insertBefore(bar, statusLine);
+    pinBarEl = bar;
+
+    if (isSameAsPinned(currentPin)) {
+      paraBtn.textContent = '✕ Unpin';
+      paraBtn.title = 'Cancel pinned phrase';
+    } else {
+      paraBtn.textContent = '🔗 Link Pair';
+      paraBtn.title = `Link with pinned "${currentPin.phrase}"`;
+    }
+  };
+
+  syncPinUi();
+
   paraBtn.onclick = async () => {
-    if (!existingPin) {
-      await writeParaphrasePin({
+    if (!currentPin) {
+      const nextPin: PendingParaphrasePin = {
         phrase: payload.term,
         context: payload.contextSentence,
         sourceTitle: payload.sourceTitle || document.title,
         sourceUrl: payload.sourceUrl || window.location.href,
         pinnedAt: Date.now(),
-      });
-      statusLine.textContent = `Pinned "${payload.term}". Now select the matching Question phrase!`;
-      paraBtn.textContent = 'Pinned ✓';
+      };
+      await writeParaphrasePin(nextPin);
+      currentPin = nextPin;
+      syncPinUi();
+      statusLine.className = 'enf-status';
+      statusLine.textContent = `Pinned “${payload.term}” — select the matching phrase, or click Unpin.`;
+      return;
+    }
+
+    if (isSameAsPinned(currentPin)) {
+      await clearPin(true);
       return;
     }
 
     const res = (await chrome.runtime.sendMessage({
       type: 'CAPTURE_PARAPHRASE',
-      passagePhrase: existingPin.phrase,
+      passagePhrase: currentPin.phrase,
       questionPhrase: payload.term,
-      passageContext: existingPin.context,
+      passageContext: currentPin.context,
       questionContext: payload.contextSentence,
       skill: 'reading',
       sourceSite: payload.sourceSite || window.location.hostname.replace(/^www\./, ''),
       sourceTitle: payload.sourceTitle || document.title,
       sourceUrl: payload.sourceUrl || window.location.href,
     })) as CaptureMessageResponse;
-    await writeParaphrasePin(null);
+
     if (res?.ok) {
+      await clearPin(false);
+      statusLine.className = 'enf-status';
       statusLine.textContent = res.message;
       paraBtn.textContent = 'Linked ✓';
     } else {

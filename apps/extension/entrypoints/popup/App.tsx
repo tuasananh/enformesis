@@ -9,9 +9,12 @@ import type {
 } from '../../lib/messages';
 import {
   DEFAULT_EXT_SETTINGS,
+  readParaphrasePin,
+  writeParaphrasePin,
   writeSettings,
   type ExtensionAuthState,
   type ExtensionSettings,
+  type PendingParaphrasePin,
 } from '../../lib/storage';
 
 export function PopupApp() {
@@ -23,6 +26,7 @@ export function PopupApp() {
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_EXT_SETTINGS);
   const [apiOriginDraft, setApiOriginDraft] = useState(DEFAULT_EXT_SETTINGS.apiOrigin);
   const [pendingCaptures, setPendingCaptures] = useState(0);
+  const [pinnedPhrase, setPinnedPhrase] = useState<PendingParaphrasePin | null>(null);
   const [pairCode, setPairCode] = useState('');
   const [quickWord, setQuickWord] = useState('');
   const [busyAction, setBusyAction] = useState<'pair' | 'flush' | 'add' | null>(null);
@@ -30,24 +34,34 @@ export function PopupApp() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadStatus = async () => {
-    const res = (await chrome.runtime.sendMessage({ type: 'GET_STATUS' })) as StatusResponse;
+    const [res, pin] = await Promise.all([
+      chrome.runtime.sendMessage({ type: 'GET_STATUS' }) as Promise<StatusResponse>,
+      readParaphrasePin(),
+    ]);
     if (res) {
       setAuth(res.auth);
       setSettings(res.settings);
       setApiOriginDraft(res.settings.apiOrigin);
       setPendingCaptures(res.pendingCaptures ?? 0);
     }
+    setPinnedPhrase(pin);
   };
 
   useEffect(() => {
     let cancelled = false;
-    void chrome.runtime.sendMessage({ type: 'GET_STATUS' }).then((res) => {
+    void Promise.all([
+      chrome.runtime.sendMessage({ type: 'GET_STATUS' }),
+      readParaphrasePin(),
+    ]).then(([res, pin]) => {
       const typed = res as StatusResponse | undefined;
-      if (!cancelled && typed) {
-        setAuth(typed.auth);
-        setSettings(typed.settings);
-        setApiOriginDraft(typed.settings.apiOrigin);
-        setPendingCaptures(typed.pendingCaptures ?? 0);
+      if (!cancelled) {
+        if (typed) {
+          setAuth(typed.auth);
+          setSettings(typed.settings);
+          setApiOriginDraft(typed.settings.apiOrigin);
+          setPendingCaptures(typed.pendingCaptures ?? 0);
+        }
+        setPinnedPhrase(pin);
       }
     });
     return () => {
@@ -249,6 +263,35 @@ export function PopupApp() {
           </form>
         )}
       </div>
+
+      {/* Active Paraphrase Pin */}
+      {pinnedPhrase && (
+        <div className="box">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 12 }}>📌 Pinned for Paraphrase Pair</div>
+              <div
+                className="sub"
+                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
+                “{pinnedPhrase.phrase}”
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sec"
+              onClick={() => {
+                void writeParaphrasePin(null).then(() => {
+                  setPinnedPhrase(null);
+                  setStatusMsg('Cleared pinned paraphrase phrase.');
+                });
+              }}
+            >
+              Unpin
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Pending Offline Captures */}
       {pendingCaptures > 0 && (
