@@ -1,3 +1,34 @@
+interface WebCryptoLike {
+  getRandomValues<T extends ArrayBufferView>(array: T): T;
+}
+
+interface UrlLike {
+  readonly protocol: string;
+  readonly hostname: string;
+  readonly pathname: string;
+  readonly searchParams: { get(name: string): string | null };
+}
+
+interface UrlConstructorLike {
+  new (url: string): UrlLike;
+}
+
+function getWebCrypto(): WebCryptoLike {
+  const webCrypto = (globalThis as { crypto?: WebCryptoLike }).crypto;
+  if (!webCrypto) {
+    throw new Error('Web Crypto API is unavailable in this runtime');
+  }
+  return webCrypto;
+}
+
+function parseUrl(input: string): UrlLike {
+  const UrlCtor = (globalThis as { URL?: UrlConstructorLike }).URL;
+  if (!UrlCtor) {
+    throw new Error('URL API is unavailable in this runtime');
+  }
+  return new UrlCtor(input);
+}
+
 let lastMs = 0;
 let lastSeq = 0;
 
@@ -8,7 +39,7 @@ let lastSeq = 0;
 export function uuidv7(nowMs: number = Date.now()): string {
   const ts = Math.max(0, Math.floor(nowMs));
   const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
+  getWebCrypto().getRandomValues(bytes);
 
   if (ts === lastMs) {
     lastSeq = (lastSeq + 1) & 0x0fff;
@@ -89,7 +120,7 @@ export function computePairHash(passagePhrase: string, questionPhrase: string): 
 
 export function isSafeHttpUrl(url: string): boolean {
   try {
-    const parsed = new URL(url);
+    const parsed = parseUrl(url);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
@@ -105,7 +136,7 @@ export function isSafeHttpUrl(url: string): boolean {
 export function normalizeCanonicalSourceId(url?: string | null): string {
   if (!url || !isSafeHttpUrl(url)) return '';
   try {
-    const u = new URL(url);
+    const u = parseUrl(url);
     const host = u.hostname.replace(/^www\./, '').toLowerCase();
 
     if (host === 'study4.com' || host.endsWith('.study4.com')) {

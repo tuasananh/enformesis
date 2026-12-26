@@ -2,6 +2,11 @@ import { defineConfig } from 'wxt';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  imports: {
+    eslintrc: {
+      enabled: 9,
+    },
+  },
   manifest: {
     name: 'Enformesis — IELTS FSRS Companion',
     short_name: 'Enformesis',
