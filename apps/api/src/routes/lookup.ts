@@ -22,6 +22,8 @@ import {
 
 export const lookupRoutes = new Hono<AppEnv>();
 
+const ENRICH_CACHE_SCHEMA_VERSION = 2;
+
 /**
  * Tier-1 Zero-Burn Lookup:
  * 1. Cloudflare Edge caches.default (0 D1 reads/writes on hit; 1h negative cache on miss)
@@ -236,9 +238,10 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
   // Check shared context_enrich_cache first (skip writing if BYOK, but reading cache is safe & free)
   if (!byokKey) {
     const cached = await c.env.DICT_DB.prepare(
-      `SELECT enrichment_json FROM context_enrich_cache WHERE normalized_key = ? AND context_hash = ?`,
+      `SELECT enrichment_json FROM context_enrich_cache
+       WHERE normalized_key = ? AND context_hash = ? AND schema_version = ?`,
     )
-      .bind(normalizedKey, contextHash)
+      .bind(normalizedKey, contextHash, ENRICH_CACHE_SCHEMA_VERSION)
       .first<{ enrichment_json: string }>();
 
     if (cached) {
@@ -291,10 +294,21 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
       if (serialized.length <= 4096) {
         await c.env.DICT_DB.prepare(
           `INSERT INTO context_enrich_cache (normalized_key, context_hash, inferred_pos, enrichment_json, schema_version, created_at)
-           VALUES (?, ?, ?, ?, 1, ?)
-           ON CONFLICT(normalized_key, context_hash) DO NOTHING`,
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(normalized_key, context_hash) DO UPDATE SET
+             inferred_pos = excluded.inferred_pos,
+             enrichment_json = excluded.enrichment_json,
+             schema_version = excluded.schema_version,
+             created_at = excluded.created_at`,
         )
-          .bind(normalizedKey, contextHash, enriched.inferred_pos, serialized, now)
+          .bind(
+            normalizedKey,
+            contextHash,
+            enriched.inferred_pos,
+            serialized,
+            ENRICH_CACHE_SCHEMA_VERSION,
+            now,
+          )
           .run();
       }
     }

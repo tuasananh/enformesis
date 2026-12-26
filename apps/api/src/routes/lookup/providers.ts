@@ -244,25 +244,33 @@ function extractJsonObject(rawText: string): Partial<Omit<EnrichResponse, 'cache
   return JSON.parse(slice) as Partial<Omit<EnrichResponse, 'cached'>>;
 }
 
+const GEMINI_SYSTEM_INSTRUCTION = [
+  'You are a precise English-Vietnamese lexicographer and IELTS Band 8.0 vocabulary tutor.',
+  'Rules:',
+  '1. Define ONLY the exact Target Term. NEVER define the whole context sentence or surrounding words — use the context ONLY to pick the right sense and part of speech of the Target Term.',
+  '2. If the Target Term is a real acronym, abbreviation, or domain/technical term (such as GDP, NGO, API, SRS, or software/academic abbreviations), expand what the acronym stands for and concisely explain the term itself.',
+  '3. Keep contextual_en_meaning and contextual_vi_meaning crisp, direct dictionary-style definitions of the Target Term itself (<180 chars).',
+  '4. ielts_paraphrases must be true synonyms/paraphrases of the Target Term itself, and collocations must pair naturally with the Target Term. For acronyms or proper nouns with no true synonyms, return [].',
+  '5. Only if the Target Term is genuinely unknown (e.g. a coined brand name or typo with no established meaning), say so honestly instead of inventing a fake definition.',
+  'Return ONLY valid JSON with keys: { "inferred_pos": string|null, "contextual_en_meaning": string, "contextual_vi_meaning": string, "collocations": string[], "ielts_paraphrases": string[], "usage_note": string }.',
+].join('\n');
+
 export async function callGeminiEnrich(
   apiKey: string,
   term: string,
   contextSentence: string,
 ): Promise<Omit<EnrichResponse, 'cached'>> {
-  const prompt = [
-    'You are an IELTS Band 8.0 vocabulary tutor for Vietnamese learners.',
-    `Term: "${term}"`,
-    `Context sentence: "${contextSentence}"`,
-    'Return ONLY valid JSON with keys:',
-    '{ "inferred_pos": string|null, "contextual_en_meaning": string, "contextual_vi_meaning": string, "collocations": string[], "ielts_paraphrases": string[], "usage_note": string }',
-    'Keep meanings concise (<180 chars), provide 2-4 academic collocations and 2-4 IELTS paraphrases.',
+  const userPrompt = [
+    `Target Term: "${term}"`,
+    `Context sentence (for disambiguation only): "${contextSentence}"`,
   ].join('\n');
 
   const body = JSON.stringify({
-    contents: [{ parts: [{ text: prompt }] }],
+    systemInstruction: { parts: [{ text: GEMINI_SYSTEM_INSTRUCTION }] },
+    contents: [{ parts: [{ text: userPrompt }] }],
     generationConfig: {
       responseMimeType: 'application/json',
-      temperature: 0.2,
+      temperature: 0.15,
       maxOutputTokens: 512,
     },
   });
