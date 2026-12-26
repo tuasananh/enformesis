@@ -77,6 +77,10 @@ export function PopupApp() {
       } else {
         setErrorMsg(res?.error || 'Invalid or expired pairing code.');
       }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Extension background error. Reload extension.',
+      );
     } finally {
       setBusyAction(null);
     }
@@ -101,6 +105,8 @@ export function PopupApp() {
       } else {
         setStatusMsg('All captures synced.');
       }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to sync queued captures.');
     } finally {
       setBusyAction(null);
     }
@@ -135,6 +141,8 @@ export function PopupApp() {
         setErrorMsg(cap?.error || 'Failed to save word.');
       }
       await loadStatus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to add word.');
     } finally {
       setBusyAction(null);
     }

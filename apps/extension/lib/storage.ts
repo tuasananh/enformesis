@@ -25,14 +25,11 @@ export interface PendingParaphrasePin {
   pinnedAt: number;
 }
 
-const envApiOrigin =
-  typeof import.meta !== 'undefined'
-    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_ORIGIN
-    : undefined;
-const envPwaOrigin =
-  typeof import.meta !== 'undefined'
-    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PWA_ORIGIN
-    : undefined;
+// Direct `import.meta.env.VITE_*` references are statically replaced at build time by Vite/WXT.
+// Never check `typeof import.meta` in MV3 service workers, as Rollup polyfills `import.meta.url`
+// using `document.baseURI` (which throws ReferenceError in ServiceWorkerGlobalScope).
+const envApiOrigin = import.meta.env.VITE_API_ORIGIN as string | undefined;
+const envPwaOrigin = import.meta.env.VITE_PWA_ORIGIN as string | undefined;
 
 export const DEFAULT_EXT_SETTINGS: ExtensionSettings = {
   apiOrigin: (envApiOrigin || 'http://localhost:8787').replace(/\/+$/, ''),
