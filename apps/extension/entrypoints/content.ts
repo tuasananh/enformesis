@@ -40,7 +40,11 @@ export default defineContentScript({
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
-      const block = range.startContainer.parentElement?.closest('p, li, div, td, blockquote, span');
+      const parentEl = range.startContainer.parentElement;
+      const block =
+        parentEl?.closest(
+          'p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote, dd, dt, figcaption',
+        ) ?? parentEl?.closest('div, span');
       const fullText = block?.textContent ?? text;
       const idx = fullText.toLowerCase().indexOf(text.toLowerCase());
       const contextSentence =

@@ -131,10 +131,14 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       posEl.textContent = first.pos;
       meta.appendChild(posEl);
     }
-    if (first?.ipa_uk || first?.ipa_us) {
+    const preferredIpa =
+      settings.defaultAccent === 'us'
+        ? first?.ipa_us || first?.ipa_uk
+        : first?.ipa_uk || first?.ipa_us;
+    if (preferredIpa) {
       const ipaEl = document.createElement('span');
       ipaEl.className = 'enf-ipa';
-      ipaEl.textContent = first.ipa_uk || first.ipa_us;
+      ipaEl.textContent = preferredIpa;
       meta.appendChild(ipaEl);
     }
     const audioBtn = document.createElement('button');
