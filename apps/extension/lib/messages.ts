@@ -45,12 +45,28 @@ export type ExtMessage =
       alsoCreateVocabCard?: boolean;
     }
   | { type: 'PAIR_EXCHANGE'; pairCode: string }
+  | { type: 'FLUSH_PENDING_CAPTURES' }
   | { type: 'GET_STATUS' }
   | { type: 'DISCONNECT' };
 
 export interface StatusResponse {
   auth: ExtensionAuthState;
   settings: ExtensionSettings;
+  pendingCaptures: number;
+}
+
+export type PairExchangeResponse =
+  | {
+      ok: true;
+      user: { id: string; email: string; display_name: string };
+      flushedCount: number;
+    }
+  | { ok: false; error: string };
+
+export interface FlushCapturesResponse {
+  ok: true;
+  flushed: number;
+  remaining: number;
 }
 
 export type LookupMessageResponse =

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type {
   CaptureMessageResponse,
+  FlushCapturesResponse,
   LookupMessageResponse,
+  PairExchangeResponse,
   StatusResponse,
 } from '../../lib/messages';
 import {
@@ -18,6 +20,7 @@ export function PopupApp() {
     user: null,
   });
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_EXT_SETTINGS);
+  const [pendingCaptures, setPendingCaptures] = useState(0);
   const [pairCode, setPairCode] = useState('');
   const [quickWord, setQuickWord] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -28,6 +31,7 @@ export function PopupApp() {
     if (res) {
       setAuth(res.auth);
       setSettings(res.settings);
+      setPendingCaptures(res.pendingCaptures ?? 0);
     }
   };
 
@@ -38,6 +42,7 @@ export function PopupApp() {
       if (!cancelled && typed) {
         setAuth(typed.auth);
         setSettings(typed.settings);
+        setPendingCaptures(typed.pendingCaptures ?? 0);
       }
     });
     return () => {
@@ -52,13 +57,35 @@ export function PopupApp() {
     const res = (await chrome.runtime.sendMessage({
       type: 'PAIR_EXCHANGE',
       pairCode: pairCode.trim(),
-    })) as { ok: boolean; error?: string };
+    })) as PairExchangeResponse;
     if (res?.ok) {
       setPairCode('');
-      setStatusMsg('Paired! Captures now sync straight to your iPhone PWA.');
+      setStatusMsg(
+        res.flushedCount > 0
+          ? `Paired! Synced ${res.flushedCount} queued capture${res.flushedCount === 1 ? '' : 's'} to your iPhone PWA.`
+          : 'Paired! Captures now sync straight to your iPhone PWA.',
+      );
       await loadStatus();
     } else {
       setErrorMsg(res?.error || 'Invalid or expired pairing code.');
+    }
+  };
+
+  const handleFlushPending = async () => {
+    setErrorMsg(null);
+    setStatusMsg('Syncing queued captures…');
+    const res = (await chrome.runtime.sendMessage({
+      type: 'FLUSH_PENDING_CAPTURES',
+    })) as FlushCapturesResponse;
+    await loadStatus();
+    if (res?.flushed > 0) {
+      setStatusMsg(
+        `Synced ${res.flushed} queued capture${res.flushed === 1 ? '' : 's'}${res.remaining > 0 ? ` (${res.remaining} left)` : ''}.`,
+      );
+    } else if (res?.remaining > 0) {
+      setErrorMsg('Still offline or unreachable — captures remain safely queued.');
+    } else {
+      setStatusMsg('All captures synced.');
     }
   };
 
@@ -85,8 +112,10 @@ export function PopupApp() {
     if (cap?.ok) {
       setQuickWord('');
       setStatusMsg(cap.message);
+      await loadStatus();
     } else {
       setErrorMsg(cap?.error || 'Failed to save word.');
+      await loadStatus();
     }
   };
 
@@ -173,6 +202,31 @@ export function PopupApp() {
           </form>
         )}
       </div>
+
+      {/* Pending Offline Captures */}
+      {pendingCaptures > 0 && (
+        <div className="box">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 12 }}>
+                {pendingCaptures} queued capture{pendingCaptures === 1 ? '' : 's'}
+              </div>
+              <div className="sub">
+                {auth.user ? 'Waiting to sync to cloud' : 'Pair above to sync to your iPhone PWA'}
+              </div>
+            </div>
+            {auth.user && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleFlushPending()}
+              >
+                Sync Now
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Quick Word Save */}
       <form

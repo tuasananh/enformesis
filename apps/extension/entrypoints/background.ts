@@ -18,11 +18,15 @@ import type {
   CaptureMessageResponse,
   EnrichMessageResponse,
   ExtMessage,
+  FlushCapturesResponse,
   LookupMessageResponse,
+  PairExchangeResponse,
 } from '../lib/messages';
+import { flushLocalFallbackCaptures } from '../lib/captureQueue';
 import {
   appendLocalFallbackCapture,
   clearAuth,
+  countLocalFallbackCaptures,
   readAuth,
   readSettings,
   writeAuth,
@@ -149,7 +153,7 @@ async function handleCaptureVocab(
   const payload = { kind: 'vocab' as const, entry, cards };
 
   if (!auth.accessToken) {
-    await appendLocalFallbackCapture(payload);
+    await appendLocalFallbackCapture(payload, entry.id);
     return {
       ok: true,
       synced: false,
@@ -168,9 +172,10 @@ async function handleCaptureVocab(
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      await appendLocalFallbackCapture(payload);
+      await appendLocalFallbackCapture(payload, entry.id);
       return { ok: false, error: `Sync failed (HTTP ${res.status}); cached locally.` };
     }
+    void flushLocalFallbackCaptures(apiFetchAuthed);
     return {
       ok: true,
       synced: true,
@@ -178,7 +183,7 @@ async function handleCaptureVocab(
       message: `Saved "${term}" + ${cards.length} FSRS cards!`,
     };
   } catch {
-    await appendLocalFallbackCapture(payload);
+    await appendLocalFallbackCapture(payload, entry.id);
     return {
       ok: true,
       synced: false,
@@ -223,7 +228,7 @@ async function handleCaptureParaphrase(
   const payload = { kind: 'paraphrase' as const, pair, cards };
 
   if (!auth.accessToken) {
-    await appendLocalFallbackCapture(payload);
+    await appendLocalFallbackCapture(payload, pair.id);
     return {
       ok: true,
       synced: false,
@@ -232,21 +237,35 @@ async function handleCaptureParaphrase(
     };
   }
 
-  const res = await apiFetchAuthed('/api/capture', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'idempotency-key': pair.id,
-    },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-  return {
-    ok: true,
-    synced: true,
-    cardCount: cards.length,
-    message: 'Saved Paraphrase Pair + 2 directional FSRS cards!',
-  };
+  try {
+    const res = await apiFetchAuthed('/api/capture', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'idempotency-key': pair.id,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      await appendLocalFallbackCapture(payload, pair.id);
+      return { ok: false, error: `Sync failed (HTTP ${res.status}); cached locally.` };
+    }
+    void flushLocalFallbackCaptures(apiFetchAuthed);
+    return {
+      ok: true,
+      synced: true,
+      cardCount: cards.length,
+      message: 'Saved Paraphrase Pair + 2 directional FSRS cards!',
+    };
+  } catch {
+    await appendLocalFallbackCapture(payload, pair.id);
+    return {
+      ok: true,
+      synced: false,
+      cardCount: cards.length,
+      message: 'Offline — paraphrase pair cached locally.',
+    };
+  }
 }
 
 async function handleCaptureMistake(
@@ -324,7 +343,7 @@ async function handleCaptureMistake(
   const payload = { kind: 'mistake' as const, mistake, vocab_entry, cards };
 
   if (!auth.accessToken) {
-    await appendLocalFallbackCapture(payload);
+    await appendLocalFallbackCapture(payload, mistake.id);
     return {
       ok: true,
       synced: false,
@@ -333,24 +352,38 @@ async function handleCaptureMistake(
     };
   }
 
-  const res = await apiFetchAuthed('/api/capture', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'idempotency-key': mistake.id,
-    },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-  return {
-    ok: true,
-    synced: true,
-    cardCount: cards.length,
-    message: `Saved Study4 trap${cards.length ? ` + ${cards.length} SRS cards` : ''}!`,
-  };
+  try {
+    const res = await apiFetchAuthed('/api/capture', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'idempotency-key': mistake.id,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      await appendLocalFallbackCapture(payload, mistake.id);
+      return { ok: false, error: `Sync failed (HTTP ${res.status}); cached locally.` };
+    }
+    void flushLocalFallbackCaptures(apiFetchAuthed);
+    return {
+      ok: true,
+      synced: true,
+      cardCount: cards.length,
+      message: `Saved Study4 trap${cards.length ? ` + ${cards.length} SRS cards` : ''}!`,
+    };
+  } catch {
+    await appendLocalFallbackCapture(payload, mistake.id);
+    return {
+      ok: true,
+      synced: false,
+      cardCount: cards.length,
+      message: 'Offline — trap cached locally.',
+    };
+  }
 }
 
-async function handlePairExchange(pairCode: string) {
+async function handlePairExchange(pairCode: string): Promise<PairExchangeResponse> {
   const settings = await readSettings();
   const base = settings.apiOrigin.replace(/\/+$/, '');
   const res = await fetch(`${base}/api/auth/pair/exchange`, {
@@ -372,7 +405,8 @@ async function handlePairExchange(pairCode: string) {
     refreshToken: data.refresh_token,
     user: data.user,
   });
-  return { ok: true, user: data.user };
+  const flushed = await flushLocalFallbackCaptures(apiFetchAuthed);
+  return { ok: true, user: data.user, flushedCount: flushed.flushed };
 }
 
 export async function dispatchExtMessage(message: ExtMessage): Promise<unknown> {
@@ -389,8 +423,16 @@ export async function dispatchExtMessage(message: ExtMessage): Promise<unknown> 
       return handleCaptureMistake(message);
     case 'PAIR_EXCHANGE':
       return handlePairExchange(message.pairCode);
+    case 'FLUSH_PENDING_CAPTURES': {
+      const res = await flushLocalFallbackCaptures(apiFetchAuthed);
+      return { ok: true, ...res } satisfies FlushCapturesResponse;
+    }
     case 'GET_STATUS':
-      return { auth: await readAuth(), settings: await readSettings() };
+      return {
+        auth: await readAuth(),
+        settings: await readSettings(),
+        pendingCaptures: await countLocalFallbackCaptures(),
+      };
     case 'DISCONNECT':
       await clearAuth();
       return { ok: true };
@@ -407,6 +449,11 @@ export default defineBackground(() => {
         contexts: ['selection'],
       });
     });
+    void flushLocalFallbackCaptures(apiFetchAuthed);
+  });
+
+  chrome.runtime.onStartup?.addListener(() => {
+    void flushLocalFallbackCaptures(apiFetchAuthed);
   });
 
   chrome.contextMenus.onClicked.addListener(async (info, tab) => {

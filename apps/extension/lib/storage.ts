@@ -89,11 +89,50 @@ export async function writeParaphrasePin(pin: PendingParaphrasePin | null): Prom
   }
 }
 
-export async function appendLocalFallbackCapture(payload: unknown): Promise<number> {
+export interface StoredFallbackCapture {
+  id: string;
+  capturedAt: number;
+  payload: unknown;
+}
+
+function normalizeStoredCapture(raw: unknown, idx: number): StoredFallbackCapture | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Partial<StoredFallbackCapture>;
+  if (!('payload' in rec)) return null;
+  const capturedAt = typeof rec.capturedAt === 'number' ? rec.capturedAt : Date.now();
+  const id =
+    typeof rec.id === 'string' && rec.id.length > 0 ? rec.id : `legacy-${capturedAt}-${idx}`;
+  return { id, capturedAt, payload: rec.payload };
+}
+
+export async function readLocalFallbackCaptures(): Promise<StoredFallbackCapture[]> {
   const res = await chrome.storage.local.get(KEYS.localCaptures);
-  const list = Array.isArray(res[KEYS.localCaptures]) ? (res[KEYS.localCaptures] as unknown[]) : [];
-  list.push({ capturedAt: Date.now(), payload });
-  const bounded = list.slice(-200);
+  const rawList = Array.isArray(res[KEYS.localCaptures])
+    ? (res[KEYS.localCaptures] as unknown[])
+    : [];
+  return rawList
+    .map((item, idx) => normalizeStoredCapture(item, idx))
+    .filter((item): item is StoredFallbackCapture => item !== null);
+}
+
+export async function countLocalFallbackCaptures(): Promise<number> {
+  return (await readLocalFallbackCaptures()).length;
+}
+
+export async function appendLocalFallbackCapture(payload: unknown, id?: string): Promise<number> {
+  const list = await readLocalFallbackCaptures();
+  const entryId = id && id.trim().length > 0 ? id.trim() : crypto.randomUUID();
+  const deduped = list.filter((item) => item.id !== entryId);
+  deduped.push({ id: entryId, capturedAt: Date.now(), payload });
+  const bounded = deduped.slice(-200);
   await chrome.storage.local.set({ [KEYS.localCaptures]: bounded });
   return bounded.length;
+}
+
+export async function removeLocalFallbackCapturesByIds(ids: ReadonlySet<string>): Promise<number> {
+  if (ids.size === 0) return countLocalFallbackCaptures();
+  const list = await readLocalFallbackCaptures();
+  const remaining = list.filter((item) => !ids.has(item.id));
+  await chrome.storage.local.set({ [KEYS.localCaptures]: remaining });
+  return remaining.length;
 }
