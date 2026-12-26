@@ -6,6 +6,7 @@ import background, {
   isAuthorizedMessageSender,
 } from '../../entrypoints/background';
 import type {
+  AudioMessageResponse,
   CaptureMessageResponse,
   FlushCapturesResponse,
   LookupMessageResponse,
@@ -353,5 +354,34 @@ describe('Enformesis Extension storage and background messaging', () => {
       type: 'FLUSH_PENDING_CAPTURES',
     })) as FlushCapturesResponse;
     expect(res400).toEqual({ ok: true, flushed: 0, remaining: 0 });
+  });
+
+  it('fetches pronunciation audio through the background service worker and returns base64 bytes', async () => {
+    const sampleBytes = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0]);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(sampleBytes, {
+        status: 200,
+        headers: { 'content-type': 'audio/mpeg; charset=binary' },
+      }),
+    );
+
+    const okRes = (await dispatchExtMessage({
+      type: 'FETCH_AUDIO',
+      term: 'Implementation',
+      accent: 'uk',
+    })) as AudioMessageResponse;
+    expect(okRes).toEqual({
+      ok: true,
+      base64: btoa('ID3\x03\x00\x00\x00\x00'),
+      contentType: 'audio/mpeg',
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('denied', { status: 403 }));
+    const errRes = (await dispatchExtMessage({
+      type: 'FETCH_AUDIO',
+      term: 'Implementation',
+      accent: 'uk',
+    })) as AudioMessageResponse;
+    expect(errRes).toEqual({ ok: false, error: 'Audio HTTP 403' });
   });
 });

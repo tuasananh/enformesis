@@ -1,4 +1,5 @@
 import { pickRandomThinkingVerb, type LookupResponse } from '@enformesis/shared';
+import { playPronunciation } from './audioPlayer';
 import type {
   CaptureMessageResponse,
   EnrichMessageResponse,
@@ -23,28 +24,6 @@ export function closePopover() {
 
 export function getPopoverHost(): HTMLElement | null {
   return document.getElementById(HOST_ID);
-}
-
-function speakWord(term: string, accent: 'uk' | 'us', apiOrigin?: string) {
-  if (apiOrigin && navigator.onLine !== false) {
-    const url = `${apiOrigin.replace(/\/+$/, '')}/api/audio/tts?text=${encodeURIComponent(term)}&accent=${accent}`;
-    const audio = new Audio(url);
-    audio.play().catch(() => {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(term);
-        u.lang = accent === 'us' ? 'en-US' : 'en-GB';
-        window.speechSynthesis.speak(u);
-      }
-    });
-    return;
-  }
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(term);
-    u.lang = accent === 'us' ? 'en-US' : 'en-GB';
-    window.speechSynthesis.speak(u);
-  }
 }
 
 export interface PopoverTriggerPayload {
@@ -143,8 +122,20 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     }
     const audioBtn = document.createElement('button');
     audioBtn.className = 'enf-audio';
-    audioBtn.textContent = `🔊 ${settings.defaultAccent.toUpperCase()}`;
-    audioBtn.onclick = () => speakWord(payload.term, settings.defaultAccent, settings.apiOrigin);
+    const accentLabel = `🔊 ${settings.defaultAccent.toUpperCase()}`;
+    audioBtn.textContent = accentLabel;
+    audioBtn.onclick = () => {
+      audioBtn.disabled = true;
+      audioBtn.textContent = '🔊 …';
+      void playPronunciation(payload.term, settings.defaultAccent).then((result) => {
+        audioBtn.disabled = false;
+        audioBtn.textContent = accentLabel;
+        if (!result.ok) {
+          statusLine.className = 'enf-error';
+          statusLine.textContent = result.error;
+        }
+      });
+    };
     meta.appendChild(audioBtn);
     body.appendChild(meta);
 

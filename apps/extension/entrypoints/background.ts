@@ -7,6 +7,7 @@ import {
 } from '../lib/captureHandlers';
 import { FLUSH_ALARM_NAME, flushLocalFallbackCaptures } from '../lib/captureQueue';
 import type {
+  AudioMessageResponse,
   EnrichMessageResponse,
   ExtMessage,
   FlushCapturesResponse,
@@ -80,6 +81,35 @@ async function handleLookup(term: string): Promise<LookupMessageResponse> {
   }
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function handleFetchAudio(term: string, accent: 'uk' | 'us'): Promise<AudioMessageResponse> {
+  try {
+    const settings = await readSettings();
+    const base = settings.apiOrigin.replace(/\/+$/, '');
+    const res = await fetch(
+      `${base}/api/audio/tts?text=${encodeURIComponent(term.trim())}&accent=${accent}`,
+      { mode: 'cors' },
+    );
+    if (!res.ok) return { ok: false, error: `Audio HTTP ${res.status}` };
+    const contentType =
+      (res.headers.get('content-type') || 'audio/mpeg').split(';')[0]?.trim() || 'audio/mpeg';
+    const bytes = await res.arrayBuffer();
+    if (bytes.byteLength === 0) return { ok: false, error: 'Empty audio response' };
+    return { ok: true, base64: arrayBufferToBase64(bytes), contentType };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Audio network error' };
+  }
+}
+
 async function handleEnrich(term: string, contextSentence: string): Promise<EnrichMessageResponse> {
   try {
     const res = await apiFetchAuthed('/api/lookup/enrich', {
@@ -132,6 +162,8 @@ export async function dispatchExtMessage(message: ExtMessage): Promise<unknown> 
   switch (message.type) {
     case 'LOOKUP_TERM':
       return handleLookup(message.term);
+    case 'FETCH_AUDIO':
+      return handleFetchAudio(message.term, message.accent);
     case 'ENRICH_TERM':
       return handleEnrich(message.term, message.contextSentence);
     case 'CAPTURE_VOCAB':

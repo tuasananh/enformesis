@@ -3,6 +3,7 @@ import type { ExtensionAuthState, ExtensionSettings } from './storage';
 
 export type ExtMessage =
   | { type: 'LOOKUP_TERM'; term: string }
+  | { type: 'FETCH_AUDIO'; term: string; accent: 'uk' | 'us' }
   | { type: 'ENRICH_TERM'; term: string; contextSentence: string }
   | {
       type: 'CAPTURE_VOCAB';
@@ -71,6 +72,9 @@ export interface FlushCapturesResponse {
 
 export type LookupMessageResponse =
   { ok: true; data: LookupResponse } | { ok: false; error: string };
+
+export type AudioMessageResponse =
+  { ok: true; base64: string; contentType: string } | { ok: false; error: string };
 
 export type EnrichMessageResponse =
   { ok: true; data: EnrichResponse } | { ok: false; error: string };
