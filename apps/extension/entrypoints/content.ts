@@ -57,6 +57,7 @@ export default defineContentScript({
         term: text,
         contextSentence,
         rect,
+        cursor: { x: e.clientX, y: e.clientY },
       });
     };
 

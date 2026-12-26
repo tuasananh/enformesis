@@ -14,6 +14,7 @@ import {
   pushLookupFrame,
   type LookupFrame,
 } from './popoverHistory';
+import { createPopoverPositioner, type PopoverCursorPoint } from './popoverPosition';
 import {
   getSelectionTextInShadow,
   renderBreadcrumbBar,
@@ -46,6 +47,7 @@ export interface PopoverTriggerPayload {
   term: string;
   contextSentence: string;
   rect: DOMRect;
+  cursor?: PopoverCursorPoint;
   sourceSite?: string;
   sourceTitle?: string;
   sourceUrl?: string;
@@ -90,16 +92,8 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   host.id = HOST_ID;
   host.style.position = 'absolute';
   host.style.zIndex = '2147483647';
-  let currentTop = payload.rect.bottom + window.scrollY + 8;
-  const left = Math.max(
-    window.scrollX + 8,
-    Math.min(
-      payload.rect.left + window.scrollX,
-      window.scrollX + document.documentElement.clientWidth - 348,
-    ),
-  );
-  host.style.top = `${currentTop}px`;
-  host.style.left = `${left}px`;
+
+  let hasUserInteracted = false;
 
   const shadow = host.attachShadow({ mode: 'open' });
   const styleEl = document.createElement('style');
@@ -111,6 +105,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   const head = document.createElement('div');
   head.className = 'enf-head';
   const crumbsSlot = document.createElement('div');
+  crumbsSlot.className = 'enf-crumbs-slot';
   const body = document.createElement('div');
   body.className = 'enf-body';
   const actions = document.createElement('div');
@@ -120,21 +115,14 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   shadow.appendChild(card);
   document.body.appendChild(host);
 
+  const positioner = createPopoverPositioner(host, card, payload.rect, payload.cursor);
+
   const getCurrentFrame = (): LookupFrame => stack[stack.length - 1] ?? rootFrame;
   const canClickNow = () => Date.now() - lastNavigatedAt > NAV_CLICK_COOLDOWN_MS;
 
   const stopThinkingUi = () => {
     thinkingCleanup?.();
     thinkingCleanup = null;
-  };
-
-  const clampViewport = () => {
-    const rect = card.getBoundingClientRect();
-    const overflow = rect.bottom - (window.innerHeight - 12);
-    if (overflow > 0) {
-      currentTop = Math.max(window.scrollY + 8, currentTop - overflow);
-      host.style.top = `${currentTop}px`;
-    }
   };
 
   const fetchLookupForFrame = async (frame: LookupFrame) => {
@@ -171,6 +159,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     if (!result.navigated) return;
 
     stack = result.stack;
+    hasUserInteracted = true;
     lastNavigatedAt = Date.now();
     renderCurrentFrame();
     if (result.reusedIndex === null) void fetchLookupForFrame(getCurrentFrame());
@@ -180,6 +169,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     const next = popLookupFrame(stack);
     if (next === stack) return;
     stack = next;
+    hasUserInteracted = true;
     lastNavigatedAt = Date.now();
     renderCurrentFrame();
   };
@@ -188,6 +178,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     const next = jumpToLookupFrame(stack, index);
     if (next === stack) return;
     stack = next;
+    hasUserInteracted = true;
     lastNavigatedAt = Date.now();
     renderCurrentFrame();
   };
@@ -214,6 +205,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   activeCleanup = () => {
     closed = true;
     stopThinkingUi();
+    positioner.disconnect();
     document.removeEventListener('keydown', handleKeyDown);
   };
 
@@ -230,6 +222,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   };
 
   const runAiEnrichment = async (frame: LookupFrame) => {
+    hasUserInteracted = true;
     if (!frame.contextSentence) {
       frame.errorMessage = null;
       frame.statusMessage = 'Highlight inside a sentence for AI context.';
@@ -268,6 +261,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   };
 
   const handleSave = async (frame: LookupFrame) => {
+    hasUserInteracted = true;
     frame.saveLabel = 'Saving…';
     renderCurrentFrame();
     const res = (await chrome.runtime.sendMessage({
@@ -299,6 +293,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   };
 
   const handlePair = async (frame: LookupFrame) => {
+    hasUserInteracted = true;
     if (!currentPin) {
       const nextPin: PendingParaphrasePin = {
         phrase: frame.term,
@@ -417,7 +412,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     paraBtn.onclick = () => void handlePair(frame);
 
     actions.append(saveBtn, aiBtn, paraBtn);
-    clampViewport();
+    positioner.update(!hasUserInteracted);
   };
 
   renderCurrentFrame();

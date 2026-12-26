@@ -43,6 +43,7 @@ export default defineContentScript({
           term,
           contextSentence: (captionEl.textContent || '').replace(/\s+/g, ' ').trim(),
           rect,
+          cursor: { x: e.clientX, y: e.clientY },
           sourceSite: 'youtube',
           sourceTitle: document.title.replace(/ - YouTube$/, ''),
           sourceUrl: url.toString(),

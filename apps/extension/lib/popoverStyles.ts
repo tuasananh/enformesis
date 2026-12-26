@@ -3,6 +3,9 @@ export const POPOVER_CSS = `
   .enf-card {
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     width: 332px;
+    max-height: calc(100vh - 16px);
+    display: flex;
+    flex-direction: column;
     background: #FAF9F5;
     color: #1C1917;
     border: 1px solid #E7E5E4;
@@ -13,6 +16,7 @@ export const POPOVER_CSS = `
     line-height: 1.45;
   }
   .enf-head {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -59,7 +63,9 @@ export const POPOVER_CSS = `
     border-radius: 6px;
   }
   .enf-close:hover { background: rgba(255,255,255,0.16); }
+  .enf-crumbs-slot { flex-shrink: 0; }
   .enf-crumbs {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -104,7 +110,14 @@ export const POPOVER_CSS = `
     flex-shrink: 0;
     user-select: none;
   }
-  .enf-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .enf-body {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    min-height: 0;
+  }
   .enf-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .enf-ipa { font-family: ui-monospace, monospace; font-size: 11px; color: #57534E; }
   .enf-pos {
@@ -212,6 +225,7 @@ export const POPOVER_CSS = `
   }
   .enf-pin-cancel:hover { background: #FEF3C7; }
   .enf-actions {
+    flex-shrink: 0;
     display: flex; gap: 6px; padding: 10px 14px;
     border-top: 1px solid #E7E5E4; background: #FFFFFF;
   }
