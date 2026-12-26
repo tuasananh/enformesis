@@ -108,6 +108,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   document.body.appendChild(host);
 
   let lookupData: LookupResponse | null = null;
+  let emptyStateEl: HTMLParagraphElement | null = null;
   let customEn: string | undefined;
   let customVi: string | undefined;
   let customCollocations: string[] | undefined;
@@ -154,6 +155,15 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       viEl.className = 'enf-vi';
       viEl.textContent = first.vi_defs.join('; ');
       body.appendChild(viEl);
+    }
+    if (!first) {
+      const emptyEl = document.createElement('p');
+      emptyEl.className = 'enf-empty';
+      emptyEl.textContent = payload.contextSentence
+        ? 'No dictionary entry found — click ✨ AI to explain it in context.'
+        : 'No dictionary entry found — you can still save it to FSRS.';
+      body.appendChild(emptyEl);
+      emptyStateEl = emptyEl;
     }
   } else {
     const errEl = document.createElement('p');
@@ -269,6 +279,8 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     }
 
     if (res?.ok) {
+      emptyStateEl?.remove();
+      emptyStateEl = null;
       customEn = res.data.contextual_en_meaning;
       customVi = res.data.contextual_vi_meaning;
       customCollocations = res.data.collocations;

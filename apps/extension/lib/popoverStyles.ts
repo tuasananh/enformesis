@@ -52,6 +52,16 @@ export const POPOVER_CSS = `
     margin: 0; font-family: Georgia, serif; font-style: italic;
     font-size: 12px; color: #57534E;
   }
+  .enf-empty {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #F5F5F4;
+    border: 1px dashed #D6D3D1;
+    color: #57534E;
+    font-size: 12px;
+    line-height: 1.4;
+  }
   .enf-pin-bar {
     display: flex;
     align-items: center;
