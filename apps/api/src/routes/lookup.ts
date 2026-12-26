@@ -14,6 +14,7 @@ import {
   buildMorphologicalCandidates,
   callGeminiEnrich,
   fetchFreeDictionary,
+  GeminiEnrichError,
   refundAiQuota,
   reserveAiQuota,
   type EnViSense,
@@ -303,8 +304,41 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
     if (quotaReserved) {
       await refundAiQuota(c.env.USER_DB, dayPt, auth.userId, Date.now()).catch(() => {});
     }
+    const cfColo = (c.req.raw as unknown as { cf?: { colo?: string } }).cf?.colo ?? 'unknown';
+    if (err instanceof GeminiEnrichError) {
+      console.error(
+        `[enformesis-api] gemini enrich failed (colo=${cfColo}, code=${err.code}, status=${err.httpStatus}, googleStatus=${err.googleStatus ?? 'none'})`,
+      );
+      if (err.code === 'geo_blocked') {
+        return c.json(
+          {
+            error: 'enrichment_geo_blocked',
+            colo: cfColo,
+            message: `Gemini rejected edge region (${cfColo}). Retry shortly or add a BYOK key in Settings.`,
+          },
+          502,
+        );
+      }
+      if (err.code === 'rate_limited') {
+        return c.json(
+          {
+            error: 'enrichment_rate_limited',
+            message: 'Gemini free-tier rate limit reached. Wait a moment and try again.',
+          },
+          429,
+        );
+      }
+      return c.json(
+        {
+          error: 'enrichment_failed',
+          reason: `${err.code}_${err.httpStatus}`,
+          message: `AI enrichment failed (${err.code} ${err.httpStatus} via ${cfColo}). Please try again.`,
+        },
+        502,
+      );
+    }
     console.error(
-      '[enformesis-api] gemini enrich failed:',
+      `[enformesis-api] gemini enrich failed (colo=${cfColo}):`,
       err instanceof Error ? err.message : err,
     );
     return c.json(

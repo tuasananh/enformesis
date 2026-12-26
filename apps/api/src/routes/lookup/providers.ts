@@ -207,7 +207,42 @@ export async function refundAiQuota(
   ]);
 }
 
-const GEMINI_ENRICH_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'] as const;
+const GEMINI_ENRICH_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+] as const;
+
+export class GeminiEnrichError extends Error {
+  readonly code: 'geo_blocked' | 'rate_limited' | 'upstream_unavailable' | 'invalid_response';
+  readonly httpStatus: number;
+  readonly googleStatus: string | null;
+
+  constructor(
+    code: 'geo_blocked' | 'rate_limited' | 'upstream_unavailable' | 'invalid_response',
+    httpStatus: number,
+    googleStatus: string | null,
+    detail: string,
+  ) {
+    super(detail);
+    this.name = 'GeminiEnrichError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+    this.googleStatus = googleStatus;
+  }
+}
+
+function extractJsonObject(rawText: string): Partial<Omit<EnrichResponse, 'cached'>> {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  const slice = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
+  return JSON.parse(slice) as Partial<Omit<EnrichResponse, 'cached'>>;
+}
 
 export async function callGeminiEnrich(
   apiKey: string,
@@ -233,7 +268,10 @@ export async function callGeminiEnrich(
   });
 
   let lastStatus = 502;
+  let lastGoogleStatus: string | null = null;
+  let lastGoogleMessage = '';
   let res: Response | null = null;
+
   for (const model of GEMINI_ENRICH_MODELS) {
     const attempt = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -241,7 +279,7 @@ export async function callGeminiEnrich(
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body,
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(12_000),
       },
     );
     if (attempt.ok) {
@@ -249,20 +287,57 @@ export async function callGeminiEnrich(
       break;
     }
     lastStatus = attempt.status;
-    if (attempt.status !== 404 && attempt.status !== 503) {
+    const errJson = (await attempt.json().catch(() => null)) as {
+      error?: { status?: string; message?: string };
+    } | null;
+    lastGoogleStatus = errJson?.error?.status ?? null;
+    lastGoogleMessage = errJson?.error?.message ?? '';
+
+    if (attempt.status !== 404 && attempt.status !== 429 && attempt.status !== 503) {
       break;
     }
   }
 
   if (!res) {
-    throw new Error(`gemini_upstream_${lastStatus}`);
+    if (lastGoogleMessage.toLowerCase().includes('location is not supported')) {
+      throw new GeminiEnrichError(
+        'geo_blocked',
+        lastStatus,
+        lastGoogleStatus,
+        `gemini_geo_blocked_${lastStatus}`,
+      );
+    }
+    if (lastStatus === 429 || lastGoogleStatus === 'RESOURCE_EXHAUSTED') {
+      throw new GeminiEnrichError(
+        'rate_limited',
+        lastStatus,
+        lastGoogleStatus,
+        `gemini_rate_limited_${lastStatus}`,
+      );
+    }
+    throw new GeminiEnrichError(
+      'upstream_unavailable',
+      lastStatus,
+      lastGoogleStatus,
+      `gemini_upstream_${lastStatus}${lastGoogleStatus ? `_${lastGoogleStatus}` : ''}`,
+    );
   }
 
   const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+    }>;
   };
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';
-  const parsed = JSON.parse(rawText) as Partial<Omit<EnrichResponse, 'cached'>>;
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const answerPart = parts.find((p) => !p.thought && typeof p.text === 'string') ?? parts[0];
+  const rawText = answerPart?.text ?? '{}';
+
+  let parsed: Partial<Omit<EnrichResponse, 'cached'>>;
+  try {
+    parsed = extractJsonObject(rawText);
+  } catch {
+    throw new GeminiEnrichError('invalid_response', 502, null, 'gemini_invalid_json');
+  }
 
   return {
     inferred_pos: typeof parsed.inferred_pos === 'string' ? parsed.inferred_pos.slice(0, 32) : null,

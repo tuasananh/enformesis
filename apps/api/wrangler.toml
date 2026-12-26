@@ -14,6 +14,10 @@ run_worker_first = ['/api/*']
 [observability]
 enabled = true
 
+# Smart Placement shifts execution near APAC D1 (Singapore) and away from geo-restricted PoPs (e.g. HKG)
+[placement]
+mode = 'smart'
+
 # Dual D1 free-tier split (500 MB per database; 2 of 10 free DBs)
 [[d1_databases]]
 binding = 'USER_DB'
