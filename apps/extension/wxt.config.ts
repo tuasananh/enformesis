@@ -8,10 +8,10 @@ export default defineConfig({
     },
   },
   manifest: {
-    name: 'Enformesis — IELTS FSRS Companion',
+    name: 'Enformesis — IELTS Vocabulary Companion',
     short_name: 'Enformesis',
     description:
-      '1-click IELTS Listening & Reading vocabulary, paraphrase pair, and Study4 mistake capture synced to unlimited FSRS.',
+      'Look up and save IELTS vocabulary, paraphrase pairs, and Study4 mistakes in one click for smart daily review.',
     permissions: ['storage', 'activeTab', 'contextMenus', 'alarms'],
     host_permissions: [
       'https://enformesis-api.iamkilkuwu.workers.dev/*',

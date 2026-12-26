@@ -29,7 +29,7 @@ function injectTrapButtons() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.setAttribute(BUTTON_ATTR, '1');
-    btn.textContent = '+ Save Trap to Enformesis SRS';
+    btn.textContent = '+ Save Mistake';
     btn.style.cssText = [
       'margin: 6px 0 2px 0',
       'padding: 4px 10px',
@@ -71,13 +71,13 @@ function injectTrapButtons() {
       })) as CaptureMessageResponse;
 
       if (res?.ok) {
-        btn.textContent = 'Saved to SRS ✓';
+        btn.textContent = 'Saved ✓';
         btn.style.background = '#ECFDF5';
         btn.style.color = '#047857';
         btn.style.borderColor = '#A7F3D0';
       } else {
         btn.disabled = false;
-        btn.textContent = 'Retry Save Trap';
+        btn.textContent = 'Retry Save';
       }
     };
 

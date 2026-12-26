@@ -224,7 +224,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     if (showMessage) {
       const current = getCurrentFrame();
       current.errorMessage = null;
-      current.statusMessage = 'Unpinned paraphrase phrase.';
+      current.statusMessage = 'Unpinned phrase.';
     }
     renderCurrentFrame();
   };
@@ -261,7 +261,8 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       frame.aiResult = res.data;
     } else {
       frame.aiState = 'idle';
-      frame.errorMessage = res?.error || 'Pair extension for AI context.';
+      frame.errorMessage =
+        res?.error || 'Connect your account in the extension for AI explanations.';
     }
     if (getCurrentFrame().id === frame.id) renderCurrentFrame();
   };
@@ -310,7 +311,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       if (closed) return;
       currentPin = nextPin;
       frame.errorMessage = null;
-      frame.statusMessage = `Pinned “${frame.term}” — select the matching phrase, or click Unpin.`;
+      frame.statusMessage = `Pinned “${frame.term}” — now select a matching phrase, or click Unpin.`;
       renderCurrentFrame();
       return;
     }
@@ -340,7 +341,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       renderCurrentFrame();
     } else {
       frame.statusMessage = null;
-      frame.errorMessage = res?.error || 'Pair failed';
+      frame.errorMessage = res?.error || "Couldn't save pair";
       renderCurrentFrame();
     }
   };
@@ -405,7 +406,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     paraBtn.className = 'enf-btn enf-btn-sec';
     if (!currentPin) {
       paraBtn.textContent = '📌 Pair';
-      paraBtn.title = 'Pin as Passage phrase to link with a Question paraphrase';
+      paraBtn.title = 'Pin this phrase to pair it with a matching paraphrase';
     } else if (isSameAsPinned(currentPin, frame.term)) {
       paraBtn.textContent = '✕ Unpin';
       paraBtn.title = 'Cancel pinned phrase';

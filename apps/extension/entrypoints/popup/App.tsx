@@ -84,16 +84,16 @@ export function PopupApp() {
         setPairCode('');
         setStatusMsg(
           res.flushedCount > 0
-            ? `Paired! Synced ${res.flushedCount} queued capture${res.flushedCount === 1 ? '' : 's'} to your iPhone PWA.`
-            : 'Paired! Captures now sync straight to your iPhone PWA.',
+            ? `Connected! Synced ${res.flushedCount} saved item${res.flushedCount === 1 ? '' : 's'} to your account.`
+            : 'Connected! Saved words now sync across your devices.',
         );
         await loadStatus();
       } else {
-        setErrorMsg(res?.error || 'Invalid or expired pairing code.');
+        setErrorMsg(res?.error || 'Invalid or expired code.');
       }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Extension background error. Reload extension.',
+        err instanceof Error ? err.message : 'Something went wrong. Try reloading the extension.',
       );
     } finally {
       setBusyAction(null);
@@ -104,7 +104,7 @@ export function PopupApp() {
     if (busyAction) return;
     setBusyAction('flush');
     setErrorMsg(null);
-    setStatusMsg('Syncing queued captures…');
+    setStatusMsg('Syncing saved items…');
     try {
       const res = (await chrome.runtime.sendMessage({
         type: 'FLUSH_PENDING_CAPTURES',
@@ -112,15 +112,15 @@ export function PopupApp() {
       await loadStatus();
       if (res?.flushed > 0) {
         setStatusMsg(
-          `Synced ${res.flushed} queued capture${res.flushed === 1 ? '' : 's'}${res.remaining > 0 ? ` (${res.remaining} left)` : ''}.`,
+          `Synced ${res.flushed} saved item${res.flushed === 1 ? '' : 's'}${res.remaining > 0 ? ` (${res.remaining} left)` : ''}.`,
         );
       } else if (res?.remaining > 0) {
-        setErrorMsg('Still offline or unreachable — captures remain safely queued.');
+        setErrorMsg('Still offline — your saved items are safe on this device.');
       } else {
-        setStatusMsg('All captures synced.');
+        setStatusMsg('Everything is synced.');
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to sync queued captures.');
+      setErrorMsg(err instanceof Error ? err.message : "Couldn't sync saved items.");
     } finally {
       setBusyAction(null);
     }
@@ -166,7 +166,7 @@ export function PopupApp() {
     const trimmed = apiOriginDraft.trim().replace(/\/+$/, '');
     if (!trimmed || trimmed === settings.apiOrigin) return;
     if (!isSafeHttpUrl(trimmed)) {
-      setErrorMsg('API origin must start with http:// or https://');
+      setErrorMsg('Server address must start with http:// or https://');
       setApiOriginDraft(settings.apiOrigin);
       return;
     }
@@ -177,7 +177,7 @@ export function PopupApp() {
       pwaOrigin: isLocalApi ? 'http://localhost:5173' : trimmed,
     });
     setSettings(next);
-    setStatusMsg(`Updated origin to ${trimmed}`);
+    setStatusMsg(`Updated server address to ${trimmed}`);
   };
 
   const updateSetting = async <K extends keyof ExtensionSettings>(
@@ -195,7 +195,7 @@ export function PopupApp() {
           <div className="logo">E</div>
           <div>
             <div className="title">Enformesis</div>
-            <div className="sub">IELTS FSRS Companion</div>
+            <div className="sub">IELTS Study Companion</div>
           </div>
         </div>
         <button
@@ -203,7 +203,7 @@ export function PopupApp() {
           className="btn btn-sec"
           onClick={() => chrome.tabs.create({ url: settings.pwaOrigin })}
         >
-          Open PWA
+          Open App
         </button>
       </div>
 
@@ -237,18 +237,16 @@ export function PopupApp() {
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
           >
-            <div className="sub">
-              Open <strong>/pair</strong> in Enformesis PWA to get a 2-min code:
-            </div>
+            <div className="sub">Enter a connect code from the Enformesis app:</div>
             <div className="row">
               <input
                 className="input"
                 value={pairCode}
                 onChange={(e) => setPairCode(e.target.value)}
-                placeholder="8-char pairing code"
+                placeholder="8-character code"
               />
               <button type="submit" disabled={busyAction !== null} className="btn btn-primary">
-                {busyAction === 'pair' ? 'Pairing…' : 'Pair'}
+                {busyAction === 'pair' ? 'Connecting…' : 'Connect'}
               </button>
             </div>
             <button
@@ -258,7 +256,7 @@ export function PopupApp() {
                 chrome.tabs.create({ url: `${settings.pwaOrigin.replace(/\/+$/, '')}/pair` })
               }
             >
-              Get Pairing Code →
+              Get Connect Code →
             </button>
           </form>
         )}
@@ -299,10 +297,10 @@ export function PopupApp() {
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <div>
               <div style={{ fontWeight: 600, fontSize: 12 }}>
-                {pendingCaptures} queued capture{pendingCaptures === 1 ? '' : 's'}
+                {pendingCaptures} item{pendingCaptures === 1 ? '' : 's'} waiting to sync
               </div>
               <div className="sub">
-                {auth.user ? 'Waiting to sync to cloud' : 'Pair above to sync to your iPhone PWA'}
+                {auth.user ? 'Ready to sync to your account' : 'Connect your account above to sync'}
               </div>
             </div>
             {auth.user && (
@@ -367,7 +365,7 @@ export function PopupApp() {
           />
         </label>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-          <span className="sub">API / PWA Origin</span>
+          <span className="sub">Server Address (Advanced)</span>
           <div className="row">
             <input
               className="input"

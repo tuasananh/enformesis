@@ -232,7 +232,7 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
   if (frame.lookupState === 'loading') {
     const loadingEl = document.createElement('p');
     loadingEl.className = 'enf-en';
-    loadingEl.textContent = 'Looking up IELTS dictionary…';
+    loadingEl.textContent = 'Looking up definition…';
     body.appendChild(loadingEl);
   } else if (frame.lookupState === 'loaded' && frame.lookupData) {
     const first = frame.lookupData.entries[0];

@@ -206,7 +206,7 @@ export default defineBackground(() => {
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create({
         id: 'enformesis-save-selection',
-        title: 'Save "%s" to Enformesis (IELTS FSRS)',
+        title: 'Save "%s" to Enformesis',
         contexts: ['selection'],
       });
     });

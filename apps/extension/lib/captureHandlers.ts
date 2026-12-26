@@ -105,7 +105,7 @@ export async function handleCaptureVocab(
       ok: true,
       synced: false,
       cardCount: cards.length,
-      message: 'Saved locally (pair extension in popup to sync to iPhone PWA).',
+      message: 'Saved on this device — connect your account in the extension to sync.',
     };
   }
 
@@ -122,7 +122,10 @@ export async function handleCaptureVocab(
       if (res.status !== 400 && res.status !== 422) {
         await queueCaptureOffline(payload, entry.id, ownerUserId);
       }
-      return { ok: false, error: `Sync failed (HTTP ${res.status}); cached locally.` };
+      return {
+        ok: false,
+        error: `Couldn't sync right now (HTTP ${res.status}) — saved on this device.`,
+      };
     }
     void flushLocalFallbackCaptures(apiFetchAuthed);
     return {
@@ -137,7 +140,7 @@ export async function handleCaptureVocab(
       ok: true,
       synced: false,
       cardCount: cards.length,
-      message: 'Offline — cached locally.',
+      message: 'Offline — saved on this device.',
     };
   }
 }
@@ -184,7 +187,7 @@ export async function handleCaptureParaphrase(
       ok: true,
       synced: false,
       cardCount: cards.length,
-      message: 'Paraphrase pair saved locally (pair extension to sync).',
+      message: 'Paraphrase pair saved locally — connect your account to sync.',
     };
   }
 
@@ -201,7 +204,10 @@ export async function handleCaptureParaphrase(
       if (res.status !== 400 && res.status !== 422) {
         await queueCaptureOffline(payload, pair.id, ownerUserId);
       }
-      return { ok: false, error: `Sync failed (HTTP ${res.status}); cached locally.` };
+      return {
+        ok: false,
+        error: `Couldn't sync right now (HTTP ${res.status}) — saved on this device.`,
+      };
     }
     void flushLocalFallbackCaptures(apiFetchAuthed);
     return {
@@ -216,7 +222,7 @@ export async function handleCaptureParaphrase(
       ok: true,
       synced: false,
       cardCount: cards.length,
-      message: 'Offline — paraphrase pair cached locally.',
+      message: 'Offline — paraphrase pair saved on this device.',
     };
   }
 }
@@ -303,7 +309,7 @@ export async function handleCaptureMistake(
       ok: true,
       synced: false,
       cardCount: cards.length,
-      message: 'Trap saved locally (pair extension to sync).',
+      message: 'Mistake saved locally — connect your account to sync.',
     };
   }
 
@@ -320,14 +326,17 @@ export async function handleCaptureMistake(
       if (res.status !== 400 && res.status !== 422) {
         await queueCaptureOffline(payload, mistake.id, ownerUserId);
       }
-      return { ok: false, error: `Sync failed (HTTP ${res.status}); cached locally.` };
+      return {
+        ok: false,
+        error: `Couldn't sync right now (HTTP ${res.status}) — saved on this device.`,
+      };
     }
     void flushLocalFallbackCaptures(apiFetchAuthed);
     return {
       ok: true,
       synced: true,
       cardCount: cards.length,
-      message: `Saved Study4 trap${cards.length ? ` + ${cards.length} SRS cards` : ''}!`,
+      message: `Saved mistake${cards.length ? ` + ${cards.length} review cards` : ''}!`,
     };
   } catch {
     await queueCaptureOffline(payload, mistake.id, ownerUserId);
@@ -335,7 +344,7 @@ export async function handleCaptureMistake(
       ok: true,
       synced: false,
       cardCount: cards.length,
-      message: 'Offline — trap cached locally.',
+      message: 'Offline — mistake saved on this device.',
     };
   }
 }
