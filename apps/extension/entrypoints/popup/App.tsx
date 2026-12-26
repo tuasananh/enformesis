@@ -28,7 +28,17 @@ export function PopupApp() {
   };
 
   useEffect(() => {
-    void loadStatus();
+    let cancelled = false;
+    void chrome.runtime.sendMessage({ type: 'GET_STATUS' }).then((res) => {
+      const typed = res as StatusResponse | undefined;
+      if (!cancelled && typed) {
+        setAuth(typed.auth);
+        setSettings(typed.settings);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handlePair = async (e: React.FormEvent) => {
@@ -115,9 +125,11 @@ export function PopupApp() {
               <button
                 type="button"
                 className="btn btn-sec"
-                onClick={async () => {
-                  await chrome.runtime.sendMessage({ type: 'DISCONNECT' });
-                  await loadStatus();
+                onClick={() => {
+                  void (async () => {
+                    await chrome.runtime.sendMessage({ type: 'DISCONNECT' });
+                    await loadStatus();
+                  })();
                 }}
               >
                 Disconnect
@@ -125,7 +137,12 @@ export function PopupApp() {
             </div>
           </>
         ) : (
-          <form onSubmit={handlePair} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <form
+            onSubmit={(e) => {
+              void handlePair(e);
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
             <div className="sub">
               Open <strong>/pair</strong> in Enformesis PWA to get a 2-min code:
             </div>
@@ -152,7 +169,12 @@ export function PopupApp() {
       </div>
 
       {/* Quick Word Save */}
-      <form className="box" onSubmit={handleQuickAdd}>
+      <form
+        className="box"
+        onSubmit={(e) => {
+          void handleQuickAdd(e);
+        }}
+      >
         <div style={{ fontWeight: 600, fontSize: 12 }}>Quick Add Word</div>
         <div className="row">
           <input

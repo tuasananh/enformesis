@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "vitest", "oxc", "promise"],
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.output/**",
+    "**/.wrangler/**",
+    "**/.wxt/**",
+    "**/.turbo/**",
+    "**/coverage/**",
+    "**/node_modules/**"
+  ],
+  "env": {
+    "es2022": true
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-non-null-assertion": "warn",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn"
+  },
+  "overrides": [
+    {
+      "files": ["apps/api/src/**/*.ts"],
+      "env": { "worker": true }
+    },
+    {
+      "files": ["apps/api/src/__tests__/**/*.ts", "apps/api/scripts/**/*.ts"],
+      "env": { "node": true }
+    },
+    {
+      "files": ["apps/pwa/src/**/*.{ts,tsx}"],
+      "env": { "browser": true }
+    },
+    {
+      "files": ["apps/extension/**/*.{ts,tsx}"],
+      "env": { "browser": true, "webextensions": true },
+      "globals": {
+        "defineBackground": "readonly",
+        "defineContentScript": "readonly",
+        "defineConfig": "readonly",
+        "browser": "readonly"
+      }
+    }
+  ]
+}

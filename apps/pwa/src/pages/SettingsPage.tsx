@@ -18,12 +18,9 @@ export function SettingsPage() {
   const userId = getActiveUserId(user);
 
   const meta = useLiveQuery(() => readSyncMeta(userId), [userId]);
-  const [retention, setRetention] = useState(0.9);
+  const [draftRetention, setDraftRetention] = useState<number | null>(null);
+  const retention = draftRetention ?? meta?.fsrsParams.request_retention ?? 0.9;
   const [byokKey, setByokKey] = useState('');
-
-  useEffect(() => {
-    if (meta) setRetention(meta.fsrsParams.request_retention);
-  }, [meta]);
 
   useEffect(() => {
     void db.local_device_secrets.get('byok_gemini_key').then((row) => {
@@ -32,7 +29,7 @@ export function SettingsPage() {
   }, []);
 
   const handleSaveFsrs = async (nextRetention: number) => {
-    setRetention(nextRetention);
+    setDraftRetention(nextRetention);
     const current = await getOrCreateSyncMeta(userId);
     const now = Date.now();
     await db.sync_meta.put({
@@ -40,6 +37,7 @@ export function SettingsPage() {
       fsrsParams: { ...current.fsrsParams, request_retention: nextRetention },
       settingsUpdatedAt: now,
     });
+    setDraftRetention(null);
     showToast(`FSRS target retention set to ${Math.round(nextRetention * 100)}%.`);
   };
 

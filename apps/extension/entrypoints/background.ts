@@ -408,7 +408,7 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((message: ExtMessage, _sender, sendResponse) => {
-    (async () => {
+    void (async () => {
       switch (message.type) {
         case 'LOOKUP_TERM':
           sendResponse(await handleLookup(message.term));

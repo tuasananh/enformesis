@@ -12,7 +12,7 @@ import { getActiveUserId, useUiStore, type AuthUser } from './store/uiStore';
 import { bindSyncLifecycle, runGuestToAccountMigration } from './sync/syncEngine';
 
 export function App() {
-  const { user, setUser, setAuthChecked, theme } = useUiStore();
+  const { setUser, setAuthChecked, theme } = useUiStore();
 
   // Apply light/dark theme class to <html>
   useEffect(() => {
@@ -27,7 +27,7 @@ export function App() {
     bindSyncLifecycle(() => getActiveUserId(useUiStore.getState().user));
 
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch('/api/auth/me', { credentials: 'include' });
         if (!cancelled && res.ok) {

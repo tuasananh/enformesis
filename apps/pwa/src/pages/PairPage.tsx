@@ -56,9 +56,11 @@ export function PairPage() {
             <div className="flex justify-center gap-2">
               <button
                 type="button"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(pairCode);
-                  showToast('Pairing code copied!');
+                onClick={() => {
+                  void (async () => {
+                    await navigator.clipboard.writeText(pairCode);
+                    showToast('Pairing code copied!');
+                  })();
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oxford text-white text-xs font-semibold"
               >

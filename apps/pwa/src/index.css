@@ -21,12 +21,12 @@
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
   }
+}
 
-  .pb-safe {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-  }
+@utility pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
 
-  .pt-safe {
-    padding-top: max(0.5rem, env(safe-area-inset-top));
-  }
+@utility pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
 }

@@ -248,7 +248,12 @@ export function VocabBankPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-3.5">
+            <form
+              onSubmit={(e) => {
+                void handleSave(e);
+              }}
+              className="space-y-3.5"
+            >
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -399,10 +404,12 @@ export function VocabBankPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    await softDeleteVocabOffline(entry);
-                    showToast(`Removed "${entry.term}" and its cards.`);
-                    scheduleDebouncedSync(userId);
+                  onClick={() => {
+                    void (async () => {
+                      await softDeleteVocabOffline(entry);
+                      showToast(`Removed "${entry.term}" and its cards.`);
+                      scheduleDebouncedSync(userId);
+                    })();
                   }}
                   className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-stone-400 hover:text-rose-600"
                   aria-label={`Delete ${entry.term}`}

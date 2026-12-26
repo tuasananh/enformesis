@@ -226,17 +226,16 @@ export function ReviewCardRenderer({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setTyped('');
-    setGrade(null);
-    setSelectedChoice(null);
     // Auto-focus spelling input on desktop (avoid hijacking iOS touch keyboard)
     if (
       card.card_type === 'dictation' &&
       typeof window !== 'undefined' &&
       window.matchMedia?.('(pointer: fine)').matches
     ) {
-      setTimeout(() => inputRef.current?.focus(), 50);
+      const timer = setTimeout(() => inputRef.current?.focus(), 50);
+      return () => clearTimeout(timer);
     }
+    return undefined;
   }, [card.id, card.card_type]);
 
   const quickMatchOptions = useMemo(() => {

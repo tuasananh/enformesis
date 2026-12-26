@@ -61,16 +61,19 @@ export function ReviewPage() {
     useUiStore();
   const userId = getActiveUserId(user);
 
-  const [revealed, setRevealed] = useState(false);
-  const [typedAnswer, setTypedAnswer] = useState<string | null>(null);
+  const [revealState, setRevealState] = useState<{
+    cardId: string | null;
+    revealed: boolean;
+    typedAnswer: string | null;
+  }>({ cardId: null, revealed: false, typedAnswer: null });
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [lastUndo, setLastUndo] = useState<{ card: StudyCard; log: ReviewLog } | null>(null);
-  const [clockTick, setClockTick] = useState(0);
-  const shownAtRef = useRef<number>(Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const shownAtRef = useRef<number>(0);
 
   // Periodically tick due-queue clock so 1m intraday learning cards resurface automatically
   useEffect(() => {
-    const id = setInterval(() => setClockTick((t) => t + 1), 15_000);
+    const id = setInterval(() => setNowMs(Date.now()), 15_000);
     return () => clearInterval(id);
   }, []);
 
@@ -129,9 +132,13 @@ export function ReviewPage() {
       }
     }
     return { totalDue: filtered.length, items: hydrated };
-  }, [userId, commuteQuietMode, clockTick]);
+  }, [userId, commuteQuietMode, nowMs]);
 
   const activeItem = dueState?.items[0];
+  const activeCardId = activeItem?.card.id ?? null;
+  const revealed = activeCardId !== null && revealState.cardId === activeCardId && revealState.revealed;
+  const typedAnswer =
+    activeCardId !== null && revealState.cardId === activeCardId ? revealState.typedAnswer : null;
 
   const syncMeta = useLiveQuery(() => readSyncMeta(userId), [userId]);
 
@@ -139,21 +146,19 @@ export function ReviewPage() {
     if (!activeItem) return null;
     return previewNextIntervals(
       activeItem.card,
-      Date.now(),
+      nowMs,
       syncMeta?.fsrsParams ?? DEFAULT_FSRS_PARAMS
     );
-  }, [activeItem, syncMeta]);
+  }, [activeItem, nowMs, syncMeta]);
 
   useEffect(() => {
-    setRevealed(false);
-    setTypedAnswer(null);
     shownAtRef.current = Date.now();
-  }, [activeItem?.card.id]);
+  }, [activeCardId]);
 
   const handleRate = useCallback(
     async (rating: 1 | 2 | 3 | 4) => {
       if (!activeItem) return;
-      const durationMs = Math.max(0, Date.now() - shownAtRef.current);
+      const durationMs = shownAtRef.current > 0 ? Math.max(0, Date.now() - shownAtRef.current) : 0;
       const res = await recordReviewOffline(activeItem.card, rating, {
         durationMs,
         typedAnswer,
@@ -200,7 +205,7 @@ export function ReviewPage() {
 
       if (e.code === 'Space' && !revealed && activeItem.card.card_type !== 'dictation') {
         e.preventDefault();
-        setRevealed(true);
+        setRevealState({ cardId: activeItem.card.id, revealed: true, typedAnswer });
       } else if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey && activeItem.vocab) {
         e.preventDefault();
         void playPronunciation({
@@ -219,7 +224,7 @@ export function ReviewPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeItem, revealed, handleRate, handleUndo, defaultAccent]);
+  }, [activeItem, revealed, typedAnswer, handleRate, handleUndo, defaultAccent]);
 
   const handleUnsuspendAll = async () => {
     const suspended = await db.cards
@@ -235,7 +240,7 @@ export function ReviewPage() {
 
   const handleLoadStarter = async () => {
     await seedStarterIeltsDeck(userId);
-    setClockTick((t) => t + 1);
+    setNowMs(Date.now());
     showToast('Added 3 IELTS Band 7.5 words + 1 Paraphrase Pair (11 FSRS cards).');
     scheduleDebouncedSync(userId);
   };
@@ -310,13 +315,17 @@ export function ReviewPage() {
           </div>
 
           <ReviewCardRenderer
+            key={activeItem.card.id}
             item={activeItem}
             revealed={revealed}
             showVietnamese={showVietnamese}
             defaultAccent={defaultAccent}
             onReveal={(typed) => {
-              if (typed !== undefined) setTypedAnswer(typed);
-              setRevealed(true);
+              setRevealState({
+                cardId: activeItem.card.id,
+                revealed: true,
+                typedAnswer: typed !== undefined ? typed : typedAnswer,
+              });
             }}
           />
 
@@ -325,7 +334,9 @@ export function ReviewPage() {
             {!revealed ? (
               <button
                 type="button"
-                onClick={() => setRevealed(true)}
+                onClick={() =>
+                  setRevealState({ cardId: activeItem.card.id, revealed: true, typedAnswer })
+                }
                 className={
                   activeItem.card.card_type === 'paraphrase'
                     ? 'w-full py-2.5 rounded-2xl border border-stone-200 dark:border-slate-700 text-stone-500 dark:text-slate-400 hover:bg-stone-50 dark:hover:bg-slate-800 font-medium text-xs flex items-center justify-center gap-1.5 transition'

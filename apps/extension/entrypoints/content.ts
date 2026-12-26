@@ -366,7 +366,7 @@ export default defineContentScript({
       if (detail?.term) void openLookupPopover(detail);
     });
 
-    document.addEventListener('dblclick', async (e) => {
+    const handleDblClick = async (e: MouseEvent) => {
       const settings = await readSettings();
       if (!settings.doubleClickEnabled) return;
       // Respect Study4 Exam Mode quiet guard unless Shift is held
@@ -394,6 +394,10 @@ export default defineContentScript({
         contextSentence,
         rect,
       });
+    };
+
+    document.addEventListener('dblclick', (e) => {
+      void handleDblClick(e);
     });
   },
 });

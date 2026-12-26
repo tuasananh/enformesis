@@ -199,7 +199,9 @@ export function ParaphraseMistakePage() {
 
         <Tabs.Content value="paraphrases" className="space-y-4">
           <form
-            onSubmit={handleAddParaphrase}
+            onSubmit={(e) => {
+              void handleAddParaphrase(e);
+            }}
             className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4 space-y-3"
           >
             <div className="text-xs font-semibold text-stone-600 dark:text-slate-300">
@@ -266,10 +268,12 @@ export function ParaphraseMistakePage() {
                   </div>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await softDeleteParaphraseOffline(pair);
-                      showToast('Removed paraphrase pair.');
-                      scheduleDebouncedSync(userId);
+                    onClick={() => {
+                      void (async () => {
+                        await softDeleteParaphraseOffline(pair);
+                        showToast('Removed paraphrase pair.');
+                        scheduleDebouncedSync(userId);
+                      })();
                     }}
                     className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
                   >
@@ -287,7 +291,9 @@ export function ParaphraseMistakePage() {
 
         <Tabs.Content value="mistakes" className="space-y-4">
           <form
-            onSubmit={handleAddMistake}
+            onSubmit={(e) => {
+              void handleAddMistake(e);
+            }}
             className="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800 p-4 space-y-3"
           >
             <div className="text-xs font-semibold text-stone-600 dark:text-slate-300">
@@ -392,10 +398,12 @@ export function ParaphraseMistakePage() {
                       )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          await softDeleteMistakeOffline(m);
-                          showToast('Removed mistake trap.');
-                          scheduleDebouncedSync(userId);
+                        onClick={() => {
+                          void (async () => {
+                            await softDeleteMistakeOffline(m);
+                            showToast('Removed mistake trap.');
+                            scheduleDebouncedSync(userId);
+                          })();
                         }}
                         aria-label="Delete mistake"
                         className="p-1 rounded-lg text-stone-400 hover:text-rose-600"
