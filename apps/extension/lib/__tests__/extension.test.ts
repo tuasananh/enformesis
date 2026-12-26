@@ -1,7 +1,10 @@
 import type { LookupResponse } from '@enformesis/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import background, { dispatchExtMessage } from '../../entrypoints/background';
+import background, {
+  dispatchExtMessage,
+  isAuthorizedMessageSender,
+} from '../../entrypoints/background';
 import type {
   CaptureMessageResponse,
   FlushCapturesResponse,
@@ -17,6 +20,7 @@ import {
   readAuth,
   readParaphrasePin,
   readSettings,
+  removeLocalFallbackCapturesByIds,
   writeAuth,
   writeParaphrasePin,
   writeSettings,
@@ -245,5 +249,109 @@ describe('Enformesis Extension storage and background messaging', () => {
       type: 'FLUSH_PENDING_CAPTURES',
     })) as FlushCapturesResponse;
     expect(okFlush).toEqual({ ok: true, flushed: 1, remaining: 0 });
+  });
+
+  it('serializes concurrent 401 token refreshes, preserves 403/404 captures, prevents storage RMW loss, and blocks content scripts from privileged messages', async () => {
+    // 1. Sender authorization guard
+    expect(
+      isAuthorizedMessageSender(
+        { type: 'GET_STATUS' },
+        { id: fakeBrowser.runtime.id, tab: { id: 1 } as chrome.tabs.Tab },
+      ),
+    ).toBe(false);
+    expect(
+      isAuthorizedMessageSender(
+        { type: 'GET_STATUS' },
+        { id: fakeBrowser.runtime.id, url: `${fakeBrowser.runtime.getURL('')}popup.html` },
+      ),
+    ).toBe(true);
+    expect(
+      isAuthorizedMessageSender(
+        { type: 'LOOKUP_TERM', term: 'mitigate' },
+        { id: fakeBrowser.runtime.id, tab: { id: 1 } as chrome.tabs.Tab },
+      ),
+    ).toBe(true);
+
+    // 2. Concurrent storage append + remove does not lose newly appended capture
+    await appendLocalFallbackCapture({ kind: 'vocab', idx: 1 }, 'id-1');
+    await Promise.all([
+      removeLocalFallbackCapturesByIds(new Set(['id-1'])),
+      appendLocalFallbackCapture({ kind: 'vocab', idx: 2 }, 'id-2'),
+    ]);
+    expect(await countLocalFallbackCaptures()).toBe(1);
+    await removeLocalFallbackCapturesByIds(new Set(['id-2']));
+
+    // 3. Concurrent 401 requests trigger only ONE /api/auth/refresh call (no replay revocation!)
+    await writeAuth({
+      accessToken: 'expired-acc',
+      refreshToken: 'valid-ref-1',
+      user: { id: 'u-mutex', email: 'mutex@example.com', display_name: 'Mutex' },
+    });
+
+    let refreshCount = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/auth/refresh')) {
+        refreshCount++;
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response(
+          JSON.stringify({ access_token: 'fresh-acc-2', refresh_token: 'fresh-ref-2' }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const authHeader = new Headers(init?.headers).get('authorization');
+      if (authHeader === 'Bearer expired-acc') {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({ ok: true, kind: 'vocab', id: 'v1', headSeq: 1, idRemap: {} }),
+        {
+          status: 201,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    });
+
+    const [cap1, cap2] = (await Promise.all([
+      dispatchExtMessage({
+        type: 'CAPTURE_VOCAB',
+        term: 'detrimental',
+        lookup: null,
+        contextSentence: '',
+        sourceSite: 'study4.com',
+        sourceTitle: 'Cam 18',
+        sourceUrl: 'https://study4.com/tests/1',
+      }),
+      dispatchExtMessage({
+        type: 'CAPTURE_VOCAB',
+        term: 'ubiquitous',
+        lookup: null,
+        contextSentence: '',
+        sourceSite: 'study4.com',
+        sourceTitle: 'Cam 18',
+        sourceUrl: 'https://study4.com/tests/2',
+      }),
+    ])) as [CaptureMessageResponse, CaptureMessageResponse];
+
+    expect(refreshCount).toBe(1);
+    expect(cap1).toMatchObject({ ok: true, synced: true });
+    expect(cap2).toMatchObject({ ok: true, synced: true });
+    expect((await readAuth()).accessToken).toBe('fresh-acc-2');
+
+    // 4. Preserve queued captures on 403/404, drop only on 400
+    await appendLocalFallbackCapture({ kind: 'vocab', entry: { id: 'c403' } }, 'c403', 'u-mutex');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('forbidden', { status: 403 }));
+    const res403 = (await dispatchExtMessage({
+      type: 'FLUSH_PENDING_CAPTURES',
+    })) as FlushCapturesResponse;
+    expect(res403).toEqual({ ok: true, flushed: 0, remaining: 1 });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('bad payload', { status: 400 }),
+    );
+    const res400 = (await dispatchExtMessage({
+      type: 'FLUSH_PENDING_CAPTURES',
+    })) as FlushCapturesResponse;
+    expect(res400).toEqual({ ok: true, flushed: 0, remaining: 0 });
   });
 });

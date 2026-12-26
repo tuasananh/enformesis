@@ -1,7 +1,10 @@
+import { openLookupPopover } from '../lib/popover';
+
 /**
  * YouTube Caption & Transcript Capture Companion:
- * Clicking a word in YouTube's caption overlay or transcript panel pauses gently,
- * computes the exact ?t=<sec> timestamp URL, and opens the universal Enformesis popover.
+ * Double-clicking a word in YouTube's caption overlay or transcript panel pauses gently,
+ * computes the exact ?t=<sec> timestamp URL, and opens the isolated-world Enformesis popover
+ * directly (never via spoofable main-world window CustomEvents).
  */
 export default defineContentScript({
   matches: ['https://*.youtube.com/watch*'],
@@ -36,19 +39,15 @@ export default defineContentScript({
             : captionEl.getBoundingClientRect();
 
         e.stopImmediatePropagation();
-        window.dispatchEvent(
-          new CustomEvent('enformesis:open-popover', {
-            detail: {
-              term,
-              contextSentence: (captionEl.textContent || '').replace(/\s+/g, ' ').trim(),
-              rect,
-              sourceSite: 'youtube',
-              sourceTitle: document.title.replace(/ - YouTube$/, ''),
-              sourceUrl: url.toString(),
-              mediaTimestampSec: currentSec,
-            },
-          }),
-        );
+        void openLookupPopover({
+          term,
+          contextSentence: (captionEl.textContent || '').replace(/\s+/g, ' ').trim(),
+          rect,
+          sourceSite: 'youtube',
+          sourceTitle: document.title.replace(/ - YouTube$/, ''),
+          sourceUrl: url.toString(),
+          mediaTimestampSec: currentSec,
+        });
       },
       true,
     );

@@ -12,7 +12,7 @@ export default defineConfig({
     short_name: 'Enformesis',
     description:
       '1-click IELTS Listening & Reading vocabulary, paraphrase pair, and Study4 mistake capture synced to unlimited FSRS.',
-    permissions: ['storage', 'activeTab', 'contextMenus'],
+    permissions: ['storage', 'activeTab', 'contextMenus', 'alarms'],
     host_permissions: [
       'http://localhost:8787/*',
       'http://127.0.0.1:8787/*',

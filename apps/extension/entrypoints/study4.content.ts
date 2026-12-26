@@ -50,8 +50,8 @@ function injectTrapButtons() {
 
       const correctEl = item.querySelector('.text-success, .correct-answer, [data-correct-answer]');
       const userEl = item.querySelector('.text-danger, .user-answer');
-      const correctAnswer =
-        (correctEl?.textContent || '').replace(/^.*?:/, '').trim() || 'Review answer';
+      const extractedCorrect = (correctEl?.textContent || '').replace(/^.*?:/, '').trim();
+      const correctAnswer = extractedCorrect || 'Review answer';
       const userAnswer = (userEl?.textContent || '').replace(/^.*?:/, '').trim() || null;
       const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 400);
       const skill = detectStudy4Skill();
@@ -67,7 +67,7 @@ function injectTrapButtons() {
         sourceSite: 'study4',
         sourceTitle: document.title,
         sourceUrl: window.location.href,
-        alsoCreateVocabCard: correctAnswer.length <= 40,
+        alsoCreateVocabCard: Boolean(extractedCorrect) && extractedCorrect.length <= 40,
       })) as CaptureMessageResponse;
 
       if (res?.ok) {

@@ -25,9 +25,18 @@ export interface PendingParaphrasePin {
   pinnedAt: number;
 }
 
+const envApiOrigin =
+  typeof import.meta !== 'undefined'
+    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_ORIGIN
+    : undefined;
+const envPwaOrigin =
+  typeof import.meta !== 'undefined'
+    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PWA_ORIGIN
+    : undefined;
+
 export const DEFAULT_EXT_SETTINGS: ExtensionSettings = {
-  apiOrigin: 'http://localhost:8787',
-  pwaOrigin: 'http://localhost:5173',
+  apiOrigin: (envApiOrigin || 'http://localhost:8787').replace(/\/+$/, ''),
+  pwaOrigin: (envPwaOrigin || envApiOrigin || 'http://localhost:5173').replace(/\/+$/, ''),
   doubleClickEnabled: true,
   study4QuietInExamMode: true,
   showVietnamese: true,
@@ -92,7 +101,19 @@ export async function writeParaphrasePin(pin: PendingParaphrasePin | null): Prom
 export interface StoredFallbackCapture {
   id: string;
   capturedAt: number;
+  ownerUserId: string | null;
   payload: unknown;
+}
+
+let captureQueueChain: Promise<unknown> = Promise.resolve();
+
+function withCaptureQueueLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = captureQueueChain.then(fn, fn);
+  captureQueueChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
 }
 
 function normalizeStoredCapture(raw: unknown, idx: number): StoredFallbackCapture | null {
@@ -102,10 +123,12 @@ function normalizeStoredCapture(raw: unknown, idx: number): StoredFallbackCaptur
   const capturedAt = typeof rec.capturedAt === 'number' ? rec.capturedAt : Date.now();
   const id =
     typeof rec.id === 'string' && rec.id.length > 0 ? rec.id : `legacy-${capturedAt}-${idx}`;
-  return { id, capturedAt, payload: rec.payload };
+  const ownerUserId =
+    typeof rec.ownerUserId === 'string' && rec.ownerUserId.length > 0 ? rec.ownerUserId : null;
+  return { id, capturedAt, ownerUserId, payload: rec.payload };
 }
 
-export async function readLocalFallbackCaptures(): Promise<StoredFallbackCapture[]> {
+async function readLocalFallbackCapturesUnlocked(): Promise<StoredFallbackCapture[]> {
   const res = await chrome.storage.local.get(KEYS.localCaptures);
   const rawList = Array.isArray(res[KEYS.localCaptures])
     ? (res[KEYS.localCaptures] as unknown[])
@@ -115,24 +138,45 @@ export async function readLocalFallbackCaptures(): Promise<StoredFallbackCapture
     .filter((item): item is StoredFallbackCapture => item !== null);
 }
 
+export async function readLocalFallbackCaptures(): Promise<StoredFallbackCapture[]> {
+  return withCaptureQueueLock(() => readLocalFallbackCapturesUnlocked());
+}
+
 export async function countLocalFallbackCaptures(): Promise<number> {
   return (await readLocalFallbackCaptures()).length;
 }
 
-export async function appendLocalFallbackCapture(payload: unknown, id?: string): Promise<number> {
-  const list = await readLocalFallbackCaptures();
-  const entryId = id && id.trim().length > 0 ? id.trim() : crypto.randomUUID();
-  const deduped = list.filter((item) => item.id !== entryId);
-  deduped.push({ id: entryId, capturedAt: Date.now(), payload });
-  const bounded = deduped.slice(-200);
-  await chrome.storage.local.set({ [KEYS.localCaptures]: bounded });
-  return bounded.length;
+export async function appendLocalFallbackCapture(
+  payload: unknown,
+  id?: string,
+  ownerUserId: string | null = null,
+): Promise<number> {
+  return withCaptureQueueLock(async () => {
+    const list = await readLocalFallbackCapturesUnlocked();
+    const entryId = id && id.trim().length > 0 ? id.trim() : crypto.randomUUID();
+    const deduped = list.filter((item) => item.id !== entryId);
+    deduped.push({ id: entryId, capturedAt: Date.now(), ownerUserId, payload });
+    const bounded = deduped.slice(-200);
+    await chrome.storage.local.set({ [KEYS.localCaptures]: bounded });
+    return bounded.length;
+  });
 }
 
 export async function removeLocalFallbackCapturesByIds(ids: ReadonlySet<string>): Promise<number> {
-  if (ids.size === 0) return countLocalFallbackCaptures();
-  const list = await readLocalFallbackCaptures();
-  const remaining = list.filter((item) => !ids.has(item.id));
-  await chrome.storage.local.set({ [KEYS.localCaptures]: remaining });
-  return remaining.length;
+  return withCaptureQueueLock(async () => {
+    const list = await readLocalFallbackCapturesUnlocked();
+    if (ids.size === 0) return list.length;
+    const remaining = list.filter((item) => !ids.has(item.id));
+    await chrome.storage.local.set({ [KEYS.localCaptures]: remaining });
+    return remaining.length;
+  });
+}
+
+export async function removeLocalFallbackCapturesForUser(userId: string): Promise<number> {
+  return withCaptureQueueLock(async () => {
+    const list = await readLocalFallbackCapturesUnlocked();
+    const remaining = list.filter((item) => item.ownerUserId !== userId);
+    await chrome.storage.local.set({ [KEYS.localCaptures]: remaining });
+    return remaining.length;
+  });
 }

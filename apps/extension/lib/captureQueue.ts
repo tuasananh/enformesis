@@ -12,6 +12,7 @@ export interface FlushResult {
 
 type AuthedFetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
+const FLUSH_ALARM_NAME = 'enformesis-flush-queue';
 let inFlightFlush: Promise<FlushResult> | null = null;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,19 +50,51 @@ function resolveIdempotencyKey(payload: unknown, fallbackId: string): string {
   return fallbackId;
 }
 
+export function scheduleFlushAlarm(): void {
+  try {
+    chrome.alarms?.create?.(FLUSH_ALARM_NAME, { delayInMinutes: 1, periodInMinutes: 2 });
+  } catch {
+    // Ignore when alarms API is unavailable in tests
+  }
+}
+
+function clearFlushAlarm(): void {
+  try {
+    void chrome.alarms?.clear?.(FLUSH_ALARM_NAME);
+  } catch {
+    // Ignore when alarms API is unavailable
+  }
+}
+
+export { FLUSH_ALARM_NAME };
+
 async function runFlush(apiFetchAuthed: AuthedFetcher): Promise<FlushResult> {
   const auth = await readAuth();
   const queue = await readLocalFallbackCaptures();
   if (!auth.accessToken || queue.length === 0) {
+    if (queue.length === 0) clearFlushAlarm();
     return { flushed: 0, remaining: queue.length };
   }
 
   const resolvedIds = new Set<string>();
   let flushed = 0;
+  const activeUserId = auth.user?.id ?? null;
 
   for (const item of queue) {
-    const normalizedPayload = auth.user?.id
-      ? rewriteCaptureUserId(item.payload, auth.user.id)
+    // Never leak another signed-in user's offline captures into a newly paired account
+    if (
+      item.ownerUserId &&
+      item.ownerUserId !== 'guest' &&
+      activeUserId &&
+      item.ownerUserId !== activeUserId
+    ) {
+      continue;
+    }
+
+    const shouldRewrite =
+      activeUserId !== null && (item.ownerUserId === null || item.ownerUserId === 'guest');
+    const normalizedPayload = shouldRewrite
+      ? rewriteCaptureUserId(item.payload, activeUserId)
       : item.payload;
     const idemKey = resolveIdempotencyKey(normalizedPayload, item.id);
 
@@ -81,13 +114,13 @@ async function runFlush(apiFetchAuthed: AuthedFetcher): Promise<FlushResult> {
         continue;
       }
 
-      // Stop on auth expiry or transient rate-limit / server failure; keep remaining items queued
-      if (res.status === 401 || res.status === 429 || res.status >= 500) {
-        break;
+      // Drop ONLY explicit client schema/payload rejections (400/422).
+      // Preserve queued captures on 401, 403 (WAF/Access), 404 (origin edit/proxy), 408, 429, and 5xx!
+      if (res.status === 400 || res.status === 422) {
+        resolvedIds.add(item.id);
+        continue;
       }
-
-      // Non-retryable 4xx payload error: drop so it does not permanently block newer captures
-      resolvedIds.add(item.id);
+      break;
     } catch {
       // Offline or transient network error: stop and retry later
       break;
@@ -98,6 +131,12 @@ async function runFlush(apiFetchAuthed: AuthedFetcher): Promise<FlushResult> {
     resolvedIds.size > 0
       ? await removeLocalFallbackCapturesByIds(resolvedIds)
       : await countLocalFallbackCaptures();
+
+  if (remaining === 0) {
+    clearFlushAlarm();
+  } else {
+    scheduleFlushAlarm();
+  }
 
   return { flushed, remaining };
 }

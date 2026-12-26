@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isSafeHttpUrl } from '@enformesis/shared';
 import type {
   CaptureMessageResponse,
   FlushCapturesResponse,
@@ -20,9 +21,11 @@ export function PopupApp() {
     user: null,
   });
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_EXT_SETTINGS);
+  const [apiOriginDraft, setApiOriginDraft] = useState(DEFAULT_EXT_SETTINGS.apiOrigin);
   const [pendingCaptures, setPendingCaptures] = useState(0);
   const [pairCode, setPairCode] = useState('');
   const [quickWord, setQuickWord] = useState('');
+  const [busyAction, setBusyAction] = useState<'pair' | 'flush' | 'add' | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -31,6 +34,7 @@ export function PopupApp() {
     if (res) {
       setAuth(res.auth);
       setSettings(res.settings);
+      setApiOriginDraft(res.settings.apiOrigin);
       setPendingCaptures(res.pendingCaptures ?? 0);
     }
   };
@@ -42,6 +46,7 @@ export function PopupApp() {
       if (!cancelled && typed) {
         setAuth(typed.auth);
         setSettings(typed.settings);
+        setApiOriginDraft(typed.settings.apiOrigin);
         setPendingCaptures(typed.pendingCaptures ?? 0);
       }
     });
@@ -52,71 +57,105 @@ export function PopupApp() {
 
   const handlePair = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyAction || !pairCode.trim()) return;
+    setBusyAction('pair');
     setErrorMsg(null);
     setStatusMsg(null);
-    const res = (await chrome.runtime.sendMessage({
-      type: 'PAIR_EXCHANGE',
-      pairCode: pairCode.trim(),
-    })) as PairExchangeResponse;
-    if (res?.ok) {
-      setPairCode('');
-      setStatusMsg(
-        res.flushedCount > 0
-          ? `Paired! Synced ${res.flushedCount} queued capture${res.flushedCount === 1 ? '' : 's'} to your iPhone PWA.`
-          : 'Paired! Captures now sync straight to your iPhone PWA.',
-      );
-      await loadStatus();
-    } else {
-      setErrorMsg(res?.error || 'Invalid or expired pairing code.');
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'PAIR_EXCHANGE',
+        pairCode: pairCode.trim(),
+      })) as PairExchangeResponse;
+      if (res?.ok) {
+        setPairCode('');
+        setStatusMsg(
+          res.flushedCount > 0
+            ? `Paired! Synced ${res.flushedCount} queued capture${res.flushedCount === 1 ? '' : 's'} to your iPhone PWA.`
+            : 'Paired! Captures now sync straight to your iPhone PWA.',
+        );
+        await loadStatus();
+      } else {
+        setErrorMsg(res?.error || 'Invalid or expired pairing code.');
+      }
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleFlushPending = async () => {
+    if (busyAction) return;
+    setBusyAction('flush');
     setErrorMsg(null);
     setStatusMsg('Syncing queued captures…');
-    const res = (await chrome.runtime.sendMessage({
-      type: 'FLUSH_PENDING_CAPTURES',
-    })) as FlushCapturesResponse;
-    await loadStatus();
-    if (res?.flushed > 0) {
-      setStatusMsg(
-        `Synced ${res.flushed} queued capture${res.flushed === 1 ? '' : 's'}${res.remaining > 0 ? ` (${res.remaining} left)` : ''}.`,
-      );
-    } else if (res?.remaining > 0) {
-      setErrorMsg('Still offline or unreachable — captures remain safely queued.');
-    } else {
-      setStatusMsg('All captures synced.');
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'FLUSH_PENDING_CAPTURES',
+      })) as FlushCapturesResponse;
+      await loadStatus();
+      if (res?.flushed > 0) {
+        setStatusMsg(
+          `Synced ${res.flushed} queued capture${res.flushed === 1 ? '' : 's'}${res.remaining > 0 ? ` (${res.remaining} left)` : ''}.`,
+        );
+      } else if (res?.remaining > 0) {
+        setErrorMsg('Still offline or unreachable — captures remain safely queued.');
+      } else {
+        setStatusMsg('All captures synced.');
+      }
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickWord.trim()) return;
+    if (busyAction || !quickWord.trim()) return;
+    setBusyAction('add');
     setErrorMsg(null);
     setStatusMsg('Looking up & saving…');
-    const lookup = (await chrome.runtime.sendMessage({
-      type: 'LOOKUP_TERM',
-      term: quickWord.trim(),
-    })) as LookupMessageResponse;
+    try {
+      const lookup = (await chrome.runtime.sendMessage({
+        type: 'LOOKUP_TERM',
+        term: quickWord.trim(),
+      })) as LookupMessageResponse;
 
-    const cap = (await chrome.runtime.sendMessage({
-      type: 'CAPTURE_VOCAB',
-      term: quickWord.trim(),
-      lookup: lookup?.ok ? lookup.data : null,
-      contextSentence: '',
-      sourceSite: 'extension-popup',
-      sourceTitle: 'Quick Add',
-      sourceUrl: '',
-    })) as CaptureMessageResponse;
+      const cap = (await chrome.runtime.sendMessage({
+        type: 'CAPTURE_VOCAB',
+        term: quickWord.trim(),
+        lookup: lookup?.ok ? lookup.data : null,
+        contextSentence: '',
+        sourceSite: 'extension-popup',
+        sourceTitle: 'Quick Add',
+        sourceUrl: '',
+      })) as CaptureMessageResponse;
 
-    if (cap?.ok) {
-      setQuickWord('');
-      setStatusMsg(cap.message);
+      if (cap?.ok) {
+        setQuickWord('');
+        setStatusMsg(cap.message);
+      } else {
+        setErrorMsg(cap?.error || 'Failed to save word.');
+      }
       await loadStatus();
-    } else {
-      setErrorMsg(cap?.error || 'Failed to save word.');
-      await loadStatus();
+    } finally {
+      setBusyAction(null);
     }
+  };
+
+  const commitApiOrigin = async () => {
+    const trimmed = apiOriginDraft.trim().replace(/\/+$/, '');
+    if (!trimmed || trimmed === settings.apiOrigin) return;
+    if (!isSafeHttpUrl(trimmed)) {
+      setErrorMsg('API origin must start with http:// or https://');
+      setApiOriginDraft(settings.apiOrigin);
+      return;
+    }
+    setErrorMsg(null);
+    const isLocalApi = trimmed.includes('localhost:8787') || trimmed.includes('127.0.0.1:8787');
+    const next = await writeSettings({
+      apiOrigin: trimmed,
+      pwaOrigin: isLocalApi ? 'http://localhost:5173' : trimmed,
+    });
+    setSettings(next);
+    setStatusMsg(`Updated origin to ${trimmed}`);
   };
 
   const updateSetting = async <K extends keyof ExtensionSettings>(
@@ -186,8 +225,8 @@ export function PopupApp() {
                 onChange={(e) => setPairCode(e.target.value)}
                 placeholder="8-char pairing code"
               />
-              <button type="submit" className="btn btn-primary">
-                Pair
+              <button type="submit" disabled={busyAction !== null} className="btn btn-primary">
+                {busyAction === 'pair' ? 'Pairing…' : 'Pair'}
               </button>
             </div>
             <button
@@ -218,10 +257,11 @@ export function PopupApp() {
             {auth.user && (
               <button
                 type="button"
+                disabled={busyAction !== null}
                 className="btn btn-primary"
                 onClick={() => void handleFlushPending()}
               >
-                Sync Now
+                {busyAction === 'flush' ? 'Syncing…' : 'Sync Now'}
               </button>
             )}
           </div>
@@ -243,8 +283,8 @@ export function PopupApp() {
             onChange={(e) => setQuickWord(e.target.value)}
             placeholder="e.g. ubiquitous, itinerary..."
           />
-          <button type="submit" className="btn btn-primary">
-            Add
+          <button type="submit" disabled={busyAction !== null} className="btn btn-primary">
+            {busyAction === 'add' ? '…' : 'Add'}
           </button>
         </div>
       </form>
@@ -277,19 +317,24 @@ export function PopupApp() {
         </label>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
           <span className="sub">API / PWA Origin</span>
-          <input
-            className="input"
-            value={settings.apiOrigin}
-            onChange={(e) => {
-              const val = e.target.value;
-              const isLocalApi = val.includes('localhost:8787') || val.includes('127.0.0.1:8787');
-              void writeSettings({
-                apiOrigin: val,
-                pwaOrigin: isLocalApi ? 'http://localhost:5173' : val,
-              }).then(setSettings);
-            }}
-            placeholder="http://localhost:8787"
-          />
+          <div className="row">
+            <input
+              className="input"
+              value={apiOriginDraft}
+              onChange={(e) => setApiOriginDraft(e.target.value)}
+              onBlur={() => void commitApiOrigin()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void commitApiOrigin();
+                }
+              }}
+              placeholder="http://localhost:8787"
+            />
+            <button type="button" className="btn btn-sec" onClick={() => void commitApiOrigin()}>
+              Save
+            </button>
+          </div>
         </div>
       </div>
 
