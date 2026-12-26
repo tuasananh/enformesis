@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import {
-  CaptureRequestSchema,
   DEFAULT_FSRS_PARAMS,
   MigrateGuestRequestSchema,
   SyncPushRequestSchema,
@@ -11,6 +10,7 @@ import {
 } from '@enformesis/shared';
 import { getRequiredAuth, requireAuth } from '../lib/authMiddleware.js';
 import type { AppEnv } from '../lib/env.js';
+import { captureRoutes } from './sync/capture.js';
 import { applyReviewLog, upsertCard } from './sync/cardMutations.js';
 import { upsertMistake, upsertParaphrasePair, upsertVocabEntry } from './sync/entityUpserts.js';
 import { decodePullCursor, fetchPullPage } from './sync/pullCursor.js';
@@ -26,8 +26,29 @@ import {
 } from './sync/rowMappers.js';
 
 export const syncRoutes = new Hono<AppEnv>();
+syncRoutes.route('/capture', captureRoutes);
 
 const MAX_PUSH_BYTES = 262_144; // 256 KB
+const MAX_MIGRATE_BYTES = 1_048_576; // 1 MB
+
+function safeParsePreferences(raw: string) {
+  try {
+    const parsed = UserPreferencesSchema.safeParse(JSON.parse(raw));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // Fall back to schema defaults on legacy/corrupt JSON
+  }
+  return UserPreferencesSchema.parse({});
+}
+
+function safeParseFsrsParams(raw: string) {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return { ...DEFAULT_FSRS_PARAMS, ...parsed };
+  } catch {
+    return { ...DEFAULT_FSRS_PARAMS };
+  }
+}
 
 /**
  * GET /api/sync/pull?since_seq=<int>&limit=500
@@ -120,8 +141,8 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
       ? {
           timezone: user.timezone,
           day_start: user.day_start,
-          fsrs_params: { ...DEFAULT_FSRS_PARAMS, ...JSON.parse(user.fsrs_params_json) },
-          preferences: UserPreferencesSchema.parse(JSON.parse(user.preferences_json)),
+          fsrs_params: safeParseFsrsParams(user.fsrs_params_json),
+          preferences: safeParsePreferences(user.preferences_json),
           settings_updated_at: user.settings_updated_at,
         }
       : null;
@@ -196,7 +217,7 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
   }
 
   const seq = await allocateSyncSeq(c.env.USER_DB, auth.userId);
-  const fsrsParams = await getUserFsrsParams(c.env.USER_DB, auth.userId);
+  let fsrsParams = await getUserFsrsParams(c.env.USER_DB, auth.userId);
 
   const orderWeight: Record<string, number> = {
     settings: 0,
@@ -212,6 +233,8 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
 
   const ackedMutationIds: string[] = [];
   const idRemap: Record<string, string> = {};
+  const prePushCardHeads = new Map<string, string | null>();
+  const cardConflictsById = new Map<string, SyncPushResponse['conflicts']['cards'][number]>();
   const conflicts: SyncPushResponse['conflicts'] = {
     vocab_entries: [],
     paraphrase_pairs: [],
@@ -222,7 +245,7 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
   for (const m of ordered) {
     if (m.entity_type === 'settings') {
       const clampedTs = clampClientTs(m.payload.settings_updated_at, serverTime);
-      await c.env.USER_DB.prepare(
+      const res = await c.env.USER_DB.prepare(
         `UPDATE users SET
           timezone = ?, day_start = ?, fsrs_params_json = ?, preferences_json = ?,
           settings_updated_at = ?, settings_sync_seq = ?
@@ -239,6 +262,9 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
           clampedTs,
         )
         .run();
+      if ((res.meta?.changes ?? 0) > 0) {
+        fsrsParams = m.payload.fsrs_params;
+      }
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'mistake') {
       const conflict = await upsertMistake(c.env.USER_DB, auth.userId, m.payload, seq, serverTime);
@@ -268,7 +294,10 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'card') {
       const res = await upsertCard(c.env.USER_DB, auth.userId, m.payload, seq, serverTime, idRemap);
-      if (res.conflict) conflicts.cards.push(res.conflict);
+      if (!prePushCardHeads.has(res.canonicalId)) {
+        prePushCardHeads.set(res.canonicalId, res.previousHeadLogId);
+      }
+      if (res.conflict) cardConflictsById.set(res.conflict.id, res.conflict);
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'review_log') {
       const replayedCard = await applyReviewLog(
@@ -278,11 +307,14 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
         seq,
         idRemap,
         fsrsParams,
+        prePushCardHeads,
       );
-      if (replayedCard) conflicts.cards.push(replayedCard);
+      if (replayedCard) cardConflictsById.set(replayedCard.id, replayedCard);
       ackedMutationIds.push(m.mutation_id);
     }
   }
+
+  conflicts.cards = Array.from(cardConflictsById.values());
 
   const resp: SyncPushResponse = {
     schemaVersion: 1,
@@ -301,7 +333,20 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
  */
 syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
   const auth = getRequiredAuth(c);
-  const raw = await c.req.json().catch(() => null);
+  const contentLen = Number(c.req.header('content-length') || '0');
+  if (contentLen > MAX_MIGRATE_BYTES) {
+    return c.json({ error: 'payload_too_large' }, 413);
+  }
+  const rawText = await c.req.text();
+  if (rawText.length > MAX_MIGRATE_BYTES) {
+    return c.json({ error: 'payload_too_large' }, 413);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText);
+  } catch {
+    return c.json({ error: 'invalid_json' }, 400);
+  }
   const parsed = MigrateGuestRequestSchema.safeParse(raw);
   if (!parsed.success) {
     return c.json({ error: 'invalid_migrate_guest', details: parsed.error.flatten() }, 400);
@@ -321,6 +366,7 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
   const seq = await allocateSyncSeq(c.env.USER_DB, auth.userId);
   const fsrsParams = await getUserFsrsParams(c.env.USER_DB, auth.userId);
   const idRemap: Record<string, string> = {};
+  const prePushCardHeads = new Map<string, string | null>();
 
   for (const m of parsed.data.mistakes) {
     await upsertMistake(c.env.USER_DB, auth.userId, m, seq, serverTime);
@@ -332,10 +378,21 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
     await upsertParaphrasePair(c.env.USER_DB, auth.userId, p, seq, serverTime, idRemap);
   }
   for (const card of parsed.data.cards) {
-    await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap);
+    const res = await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap);
+    if (!prePushCardHeads.has(res.canonicalId)) {
+      prePushCardHeads.set(res.canonicalId, res.previousHeadLogId);
+    }
   }
   for (const log of parsed.data.review_logs) {
-    await applyReviewLog(c.env.USER_DB, auth.userId, log, seq, idRemap, fsrsParams);
+    await applyReviewLog(
+      c.env.USER_DB,
+      auth.userId,
+      log,
+      seq,
+      idRemap,
+      fsrsParams,
+      prePushCardHeads,
+    );
   }
 
   const resp = {
@@ -358,113 +415,4 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
     .run();
 
   return c.json(resp);
-});
-
-/**
- * POST /api/capture
- * Single-request Chrome Extension capture endpoint with Idempotency-Key deduplication
- * and ON CONFLICT DO NOTHING on cards so re-captures never clobber FSRS progress.
- */
-syncRoutes.post('/capture', requireAuth, async (c) => {
-  const auth = getRequiredAuth(c);
-  const idemHeader = c.req.header('idempotency-key')?.trim();
-  if (idemHeader) {
-    const cached = await c.env.USER_DB.prepare(
-      'SELECT response_json FROM idempotency_keys WHERE user_id = ? AND idem_key = ?',
-    )
-      .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`)
-      .first<{ response_json: string }>();
-    if (cached) {
-      return c.json(JSON.parse(cached.response_json));
-    }
-  }
-
-  const raw = await c.req.json().catch(() => null);
-  const parsed = CaptureRequestSchema.safeParse(raw);
-  if (!parsed.success) {
-    return c.json({ error: 'invalid_capture_payload', details: parsed.error.flatten() }, 400);
-  }
-
-  const serverTime = Date.now();
-  const seq = await allocateSyncSeq(c.env.USER_DB, auth.userId);
-  const idRemap: Record<string, string> = {};
-  const data = parsed.data;
-
-  if (data.kind === 'vocab') {
-    const { canonicalId } = await upsertVocabEntry(
-      c.env.USER_DB,
-      auth.userId,
-      data.entry,
-      seq,
-      serverTime,
-      idRemap,
-    );
-    for (const card of data.cards) {
-      await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
-    }
-    const resp = { ok: true, kind: 'vocab', id: canonicalId, headSeq: seq, idRemap };
-    if (idemHeader) {
-      await c.env.USER_DB.prepare(
-        `INSERT INTO idempotency_keys (user_id, idem_key, response_json, created_at)
-         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-      )
-        .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`, JSON.stringify(resp), serverTime)
-        .run();
-    }
-    return c.json(resp, 201);
-  }
-
-  if (data.kind === 'paraphrase') {
-    const { canonicalId } = await upsertParaphrasePair(
-      c.env.USER_DB,
-      auth.userId,
-      data.pair,
-      seq,
-      serverTime,
-      idRemap,
-    );
-    for (const card of data.cards) {
-      await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
-    }
-    const resp = { ok: true, kind: 'paraphrase', id: canonicalId, headSeq: seq, idRemap };
-    if (idemHeader) {
-      await c.env.USER_DB.prepare(
-        `INSERT INTO idempotency_keys (user_id, idem_key, response_json, created_at)
-         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-      )
-        .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`, JSON.stringify(resp), serverTime)
-        .run();
-    }
-    return c.json(resp, 201);
-  }
-
-  // kind === 'mistake'
-  await upsertMistake(c.env.USER_DB, auth.userId, data.mistake, seq, serverTime);
-  if (data.vocab_entry) {
-    await upsertVocabEntry(c.env.USER_DB, auth.userId, data.vocab_entry, seq, serverTime, idRemap);
-  }
-  if (data.paraphrase_pair) {
-    await upsertParaphrasePair(
-      c.env.USER_DB,
-      auth.userId,
-      data.paraphrase_pair,
-      seq,
-      serverTime,
-      idRemap,
-    );
-  }
-  for (const card of data.cards) {
-    await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
-  }
-
-  const resp = { ok: true, kind: 'mistake', id: data.mistake.id, headSeq: seq, idRemap };
-  if (idemHeader) {
-    await c.env.USER_DB.prepare(
-      `INSERT INTO idempotency_keys (user_id, idem_key, response_json, created_at)
-       VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    )
-      .bind(auth.userId, `capture:${idemHeader.slice(0, 128)}`, JSON.stringify(resp), serverTime)
-      .run();
-  }
-  return c.json(resp, 201);
 });

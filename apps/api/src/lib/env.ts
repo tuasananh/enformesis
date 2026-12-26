@@ -31,11 +31,16 @@ export interface AppEnv {
 
 const LOCAL_DEV_JWT_FALLBACK = 'enformesis-local-dev-insecure-secret-key-change-me';
 
-function isLocalOrigin(rawUrl: string | undefined): boolean {
+export function isLocalOrigin(rawUrl: string | undefined): boolean {
   if (!rawUrl || !rawUrl.trim()) return true;
   try {
     const { hostname } = new URL(rawUrl);
-    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    );
   } catch {
     return false;
   }

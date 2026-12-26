@@ -79,10 +79,10 @@ function buildTablePullStatement(
     return db
       .prepare(
         `SELECT * FROM ${table}
-         WHERE user_id = ? AND sync_seq >= ? AND sync_seq <= ? AND (sync_seq > ? OR id > ?)
+         WHERE user_id = ? AND sync_seq <= ? AND (sync_seq, id) > (?, ?)
          ORDER BY sync_seq ASC, id ASC LIMIT ?`,
       )
-      .bind(userId, tableCursor.seq, upperSeq, tableCursor.seq, tableCursor.id, pageLimit);
+      .bind(userId, upperSeq, tableCursor.seq, tableCursor.id, pageLimit);
   }
 
   return db

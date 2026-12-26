@@ -34,6 +34,12 @@ async function resolveAuth(c: Parameters<MiddlewareHandler<AppEnv>>[0]) {
     ) {
       return null;
     }
+    const origin = c.req.header('origin')?.replace(/\/+$/, '');
+    const reqOrigin = new URL(c.req.url).origin;
+    const pwaOrigin = (c.env.PWA_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '');
+    if (origin && origin !== reqOrigin && origin !== pwaOrigin) {
+      return null;
+    }
   }
 
   // Verify token_version against users table (fast PK lookup = 1 rows_read)

@@ -48,7 +48,7 @@ export async function fetchFreeDictionary(term: string): Promise<{
   try {
     const res = await fetch(
       `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(term)}`,
-      { headers: { accept: 'application/json' } },
+      { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(4_000) },
     );
     if (!res.ok) return null;
     const data = (await res.json()) as FreeDictApiEntry[];
@@ -129,6 +129,12 @@ export async function reserveAiQuota(
   globalCap: number,
   now: number,
 ): Promise<{ allowed: true } | { allowed: false; reason: 'user_cap' | 'global_cap' }> {
+  if (userCap <= 0) {
+    return { allowed: false, reason: 'user_cap' };
+  }
+  if (globalCap <= 0) {
+    return { allowed: false, reason: 'global_cap' };
+  }
   const userScope = `user:${userId}`;
 
   // Atomic per-user quota increment
@@ -178,6 +184,29 @@ export async function reserveAiQuota(
   return { allowed: true };
 }
 
+export async function refundAiQuota(
+  db: D1Database,
+  dayPt: string,
+  userId: string,
+  now: number,
+): Promise<void> {
+  const userScope = `user:${userId}`;
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE ai_usage_daily SET count = MAX(0, count - 1), updated_at = ?
+         WHERE day_pt = ? AND scope_key = ?`,
+      )
+      .bind(now, dayPt, userScope),
+    db
+      .prepare(
+        `UPDATE ai_usage_daily SET count = MAX(0, count - 1), updated_at = ?
+         WHERE day_pt = ? AND scope_key = '__GLOBAL__'`,
+      )
+      .bind(now, dayPt),
+  ]);
+}
+
 export async function callGeminiEnrich(
   apiKey: string,
   term: string,
@@ -205,6 +234,7 @@ export async function callGeminiEnrich(
           maxOutputTokens: 350,
         },
       }),
+      signal: AbortSignal.timeout(10_000),
     },
   );
 

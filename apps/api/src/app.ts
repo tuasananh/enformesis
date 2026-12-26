@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import type { AppEnv } from './lib/env.js';
+import { isLocalOrigin, type AppEnv } from './lib/env.js';
 import { authRoutes } from './routes/auth.js';
 import { lookupRoutes } from './routes/lookup.js';
 import { audioRoutes } from './routes/audio.js';
@@ -9,6 +9,17 @@ import { syncRoutes } from './routes/sync.js';
 export function createApp() {
   const app = new Hono<AppEnv>();
 
+  app.onError((err, c) => {
+    console.error('[enformesis-api] unhandled error:', err instanceof Error ? err.message : err);
+    return c.json({ error: 'internal_error' }, 500);
+  });
+
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  });
+
   // Strict pinned CORS allowlist (same-origin PWA + configured Chrome extension IDs)
   app.use('/api/*', async (c, next) => {
     const allowedExtIds = (c.env.ALLOWED_EXTENSION_IDS || '')
@@ -16,6 +27,10 @@ export function createApp() {
       .map((s) => s.trim())
       .filter(Boolean);
     const pwaOrigin = (c.env.PWA_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '');
+    const reqIsLocal =
+      isLocalOrigin(c.req.url) &&
+      isLocalOrigin(c.env.API_ORIGIN) &&
+      isLocalOrigin(c.env.PWA_ORIGIN);
 
     const middleware = cors({
       origin: (origin) => {
@@ -25,7 +40,8 @@ export function createApp() {
           return origin;
         }
         if (origin.startsWith('chrome-extension://')) {
-          if (allowedExtIds.length === 0) return origin; // Allow unpacked local dev when unset
+          // Only allow unpacked wildcard extension origins in local dev when unset
+          if (allowedExtIds.length === 0) return reqIsLocal ? origin : null;
           const extId = origin.slice('chrome-extension://'.length);
           if (allowedExtIds.includes(extId)) return origin;
         }
@@ -45,6 +61,9 @@ export function createApp() {
   app.route('/api/lookup', lookupRoutes);
   app.route('/api/audio', audioRoutes);
   app.route('/api', syncRoutes);
+
+  // Explicit 404 JSON for unknown /api/* routes (never fall through to SPA index.html)
+  app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
   // Fallback to Cloudflare Workers Static Assets (same-origin Vite PWA) in production
   app.all('*', async (c) => {

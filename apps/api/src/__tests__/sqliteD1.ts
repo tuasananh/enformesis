@@ -16,6 +16,11 @@ export function createSqliteD1(sqlFiles: string[]): { d1: D1Database; raw: Datab
   const makeStmt = (sql: string, params: unknown[] = []): D1PreparedStatement => {
     const stmt: D1PreparedStatement = {
       bind(...values: unknown[]) {
+        for (const v of values) {
+          if (v === undefined) {
+            throw new TypeError("D1_TYPE_ERROR: Type 'undefined' is not supported");
+          }
+        }
         return makeStmt(sql, values);
       },
       async first<T = Record<string, unknown>>(colName?: string): Promise<T | null> {

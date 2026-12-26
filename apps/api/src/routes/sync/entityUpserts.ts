@@ -127,6 +127,20 @@ export async function upsertVocabEntry(
       return { canonicalId: existing.id, conflict: existing };
     }
     const finalDeleted = existing.deleted_at > 0 ? existing.deleted_at : v.deleted_at;
+    // Guard uq_vocab_dedup before UPDATE so editing into an existing active word never 500s
+    if (finalDeleted === 0) {
+      const collision = await db
+        .prepare(
+          `SELECT id FROM vocab_entries
+           WHERE user_id = ? AND normalized_key = ? AND sense_key = ? AND context_hash = ?
+             AND deleted_at = 0 AND id != ?`,
+        )
+        .bind(userId, v.normalized_key, v.sense_key, v.context_hash, v.id)
+        .first<{ id: string }>();
+      if (collision) {
+        return { canonicalId: existing.id, conflict: existing };
+      }
+    }
     const stmts: D1PreparedStatement[] = [
       db
         .prepare(
@@ -304,6 +318,20 @@ export async function upsertParaphrasePair(
       return { canonicalId: existing.id, conflict: existing };
     }
     const finalDeleted = existing.deleted_at > 0 ? existing.deleted_at : p.deleted_at;
+    // Guard uq_para_dedup before UPDATE so editing into an existing active pair never 500s
+    if (finalDeleted === 0) {
+      const collision = await db
+        .prepare(
+          `SELECT id FROM paraphrase_pairs
+           WHERE user_id = ? AND pair_hash = ? AND source_canonical_id = ?
+             AND deleted_at = 0 AND id != ?`,
+        )
+        .bind(userId, p.pair_hash, p.source_canonical_id, p.id)
+        .first<{ id: string }>();
+      if (collision) {
+        return { canonicalId: existing.id, conflict: existing };
+      }
+    }
     const stmts: D1PreparedStatement[] = [
       db
         .prepare(

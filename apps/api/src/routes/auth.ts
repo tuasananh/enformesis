@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { DEFAULT_FSRS_PARAMS, uuidv7 } from '@enformesis/shared';
+import { DEFAULT_FSRS_PARAMS, UserPreferencesSchema, uuidv7 } from '@enformesis/shared';
 import {
   ACCESS_COOKIE_NAME,
   getRequiredAuth,
@@ -9,18 +9,19 @@ import {
   REFRESH_COOKIE_NAME,
   requireAuth,
 } from '../lib/authMiddleware.js';
-import { pkceChallenge, randomPairCode, randomToken, sha256Hex } from '../lib/crypto.js';
+import { pkceChallenge, randomToken, sha256Hex } from '../lib/crypto.js';
 import type { AppEnv } from '../lib/env.js';
+import { pairRoutes } from './auth/pair.js';
 import {
   ACCESS_TTL_SEC,
   isSecureRequest,
   issueSessionTokens,
   OAUTH_STATE_COOKIE,
-  PAIR_CODE_TTL_MS,
   setSessionCookies,
 } from './auth/session.js';
 
 export const authRoutes = new Hono<AppEnv>();
+authRoutes.route('/pair', pairRoutes);
 
 authRoutes.get('/google/start', async (c) => {
   const clientId = c.env.GOOGLE_CLIENT_ID;
@@ -123,6 +124,7 @@ authRoutes.get('/google/callback', async (c) => {
       grant_type: 'authorization_code',
       code_verifier: parsedState.verifier,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
 
   if (!tokenRes.ok) {
@@ -136,6 +138,7 @@ authRoutes.get('/google/callback', async (c) => {
 
   const userInfoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
     headers: { authorization: `Bearer ${tokenJson.access_token}` },
+    signal: AbortSignal.timeout(10_000),
   });
   if (!userInfoRes.ok) {
     return c.json({ error: 'google_userinfo_failed' }, 502);
@@ -161,41 +164,34 @@ authRoutes.get('/google/callback', async (c) => {
       : null;
   const displayName = (profile.name || profile.email.split('@')[0] || 'Learner').slice(0, 120);
 
-  const existing = await c.env.USER_DB.prepare(
-    'SELECT id, token_version FROM users WHERE google_sub = ? AND deleted_at = 0',
+  const candidateId = uuidv7(now);
+  const upserted = await c.env.USER_DB.prepare(
+    `INSERT INTO users (id, google_sub, email, email_verified, display_name, avatar_url, fsrs_params_json, preferences_json, created_at)
+     VALUES (?, ?, ?, 1, ?, ?, ?, '{}', ?)
+     ON CONFLICT(google_sub) DO UPDATE SET
+       email = excluded.email,
+       email_verified = 1,
+       display_name = excluded.display_name,
+       avatar_url = excluded.avatar_url
+     WHERE deleted_at = 0
+     RETURNING id, token_version`,
   )
-    .bind(profile.sub)
+    .bind(
+      candidateId,
+      profile.sub,
+      profile.email.slice(0, 320),
+      displayName,
+      safeAvatar,
+      JSON.stringify(DEFAULT_FSRS_PARAMS),
+      now,
+    )
     .first<{ id: string; token_version: number }>();
 
-  let userId: string;
-  let tokenVersion: number;
-
-  if (existing) {
-    userId = existing.id;
-    tokenVersion = existing.token_version;
-    await c.env.USER_DB.prepare(
-      `UPDATE users SET email = ?, email_verified = 1, display_name = ?, avatar_url = ? WHERE id = ?`,
-    )
-      .bind(profile.email.slice(0, 320), displayName, safeAvatar, userId)
-      .run();
-  } else {
-    userId = uuidv7(now);
-    tokenVersion = 1;
-    await c.env.USER_DB.prepare(
-      `INSERT INTO users (id, google_sub, email, email_verified, display_name, avatar_url, fsrs_params_json, preferences_json, created_at)
-       VALUES (?, ?, ?, 1, ?, ?, ?, '{}', ?)`,
-    )
-      .bind(
-        userId,
-        profile.sub,
-        profile.email.slice(0, 320),
-        displayName,
-        safeAvatar,
-        JSON.stringify(DEFAULT_FSRS_PARAMS),
-        now,
-      )
-      .run();
+  if (!upserted) {
+    return c.json({ error: 'user_inactive' }, 403);
   }
+  const userId = upserted.id;
+  const tokenVersion = upserted.token_version;
 
   const issued = await issueSessionTokens(
     c.env,
@@ -225,6 +221,16 @@ authRoutes.get('/me', optionalAuth, async (c) => {
     .first<Record<string, unknown>>();
 
   if (!user) return c.json({ authenticated: false, user: null });
+  const parsedPrefs = (() => {
+    try {
+      const res = UserPreferencesSchema.safeParse(JSON.parse(String(user.preferences_json)));
+      if (res.success) return res.data;
+    } catch {
+      // Fallback to defaults
+    }
+    return UserPreferencesSchema.parse({});
+  })();
+
   return c.json({
     authenticated: true,
     user: {
@@ -234,8 +240,8 @@ authRoutes.get('/me', optionalAuth, async (c) => {
       avatar_url: user.avatar_url,
       timezone: user.timezone,
       day_start: user.day_start,
-      fsrs_params: JSON.parse(String(user.fsrs_params_json)),
-      preferences: JSON.parse(String(user.preferences_json)),
+      fsrs_params: { ...DEFAULT_FSRS_PARAMS, ...JSON.parse(String(user.fsrs_params_json)) },
+      preferences: parsedPrefs,
       plan_tier: user.plan_tier,
       settings_updated_at: user.settings_updated_at,
       sync_seq: user.sync_seq,
@@ -264,6 +270,23 @@ authRoutes.post('/refresh', async (c) => {
   }
 
   const cookieToken = getCookie(c, REFRESH_COOKIE_NAME);
+  if (!bodyToken && cookieToken) {
+    const secFetchSite = c.req.header('sec-fetch-site');
+    if (
+      secFetchSite &&
+      secFetchSite !== 'same-origin' &&
+      secFetchSite !== 'same-site' &&
+      secFetchSite !== 'none'
+    ) {
+      return c.json({ error: 'csrf_rejected' }, 403);
+    }
+    const origin = c.req.header('origin')?.replace(/\/+$/, '');
+    const reqOrigin = new URL(c.req.url).origin;
+    const pwaOrigin = (c.env.PWA_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '');
+    if (origin && origin !== reqOrigin && origin !== pwaOrigin) {
+      return c.json({ error: 'csrf_rejected' }, 403);
+    }
+  }
   const refreshToken = bodyToken || cookieToken;
   if (!refreshToken) {
     return c.json({ error: 'missing_refresh_token' }, 401);
@@ -382,111 +405,4 @@ authRoutes.post('/logout-all', requireAuth, async (c) => {
   deleteCookie(c, ACCESS_COOKIE_NAME, { path: '/api' });
   deleteCookie(c, REFRESH_COOKIE_NAME, { path: '/api/auth' });
   return c.json({ ok: true });
-});
-
-/**
- * Generates a short-lived single-use Extension Pairing Code (stored only as SHA-256 hash).
- */
-authRoutes.post('/pair/start', requireAuth, async (c) => {
-  const auth = getRequiredAuth(c);
-  const now = Date.now();
-  const code = randomPairCode(8);
-  const codeHash = await sha256Hex(code);
-  const expiresAt = now + PAIR_CODE_TTL_MS;
-
-  await c.env.USER_DB.batch([
-    c.env.USER_DB.prepare(
-      'DELETE FROM extension_pair_codes WHERE user_id = ? AND expires_at <= ?',
-    ).bind(auth.userId, now),
-    c.env.USER_DB.prepare(
-      `INSERT INTO extension_pair_codes (code_hash, user_id, failed_attempts, expires_at, used_at, created_at)
-       VALUES (?, ?, 0, ?, 0, ?)`,
-    ).bind(codeHash, auth.userId, expiresAt, now),
-  ]);
-
-  return c.json({
-    pair_code: code,
-    expires_at: expiresAt,
-    ttl_seconds: Math.floor(PAIR_CODE_TTL_MS / 1000),
-  });
-});
-
-const PairExchangeSchema = z.object({
-  pair_code: z.string().min(6).max(64),
-  device_label: z.string().max(100).optional().default('Chrome Extension'),
-});
-
-/**
- * Atomically consumes a single-use pairing code and issues a revocable Extension session
- * (15m access JWT + rotating 90d refresh token). Enforces failed_attempts < 3.
- */
-authRoutes.post('/pair/exchange', async (c) => {
-  const raw = await c.req.json().catch(() => null);
-  const parsed = PairExchangeSchema.safeParse(raw);
-  if (!parsed.success) {
-    return c.json({ error: 'invalid_pair_code_format' }, 400);
-  }
-
-  const normalizedCode = parsed.data.pair_code
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-  const codeHash = await sha256Hex(normalizedCode);
-  const now = Date.now();
-
-  const consumed = await c.env.USER_DB.prepare(
-    `UPDATE extension_pair_codes
-     SET used_at = ?
-     WHERE code_hash = ? AND used_at = 0 AND expires_at > ? AND failed_attempts < 3
-     RETURNING user_id`,
-  )
-    .bind(now, codeHash, now)
-    .first<{ user_id: string }>();
-
-  if (!consumed) {
-    // Increment failed_attempts on matching row if still open, to enforce brute-force lockout
-    await c.env.USER_DB.prepare(
-      `UPDATE extension_pair_codes SET failed_attempts = failed_attempts + 1 WHERE code_hash = ? AND used_at = 0`,
-    )
-      .bind(codeHash)
-      .run();
-    return c.json({ error: 'invalid_or_expired_pair_code' }, 401);
-  }
-
-  const user = await c.env.USER_DB.prepare(
-    'SELECT id, email, display_name, token_version, deleted_at FROM users WHERE id = ?',
-  )
-    .bind(consumed.user_id)
-    .first<{
-      id: string;
-      email: string;
-      display_name: string;
-      token_version: number;
-      deleted_at: number;
-    }>();
-
-  if (!user || user.deleted_at !== 0) {
-    return c.json({ error: 'user_inactive' }, 401);
-  }
-
-  const issued = await issueSessionTokens(
-    c.env,
-    user.id,
-    user.token_version,
-    'extension',
-    parsed.data.device_label,
-    undefined,
-    c.req.url,
-  );
-
-  return c.json({
-    access_token: issued.accessJwt,
-    refresh_token: issued.refreshToken,
-    expires_in: ACCESS_TTL_SEC,
-    user: {
-      id: user.id,
-      email: user.email,
-      display_name: user.display_name,
-    },
-  });
 });

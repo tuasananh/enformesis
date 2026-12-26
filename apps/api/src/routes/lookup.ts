@@ -14,6 +14,7 @@ import {
   buildMorphologicalCandidates,
   callGeminiEnrich,
   fetchFreeDictionary,
+  refundAiQuota,
   reserveAiQuota,
   type EnViSense,
 } from './lookup/providers.js';
@@ -258,17 +259,12 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
   }
 
   const now = Date.now();
+  const dayPt = getDayPt(now);
+  let quotaReserved = false;
   if (!byokKey) {
     const userCap = Number(c.env.DAILY_GEMINI_USER_CAP || '20');
     const globalCap = Number(c.env.DAILY_GEMINI_GLOBAL_CAP || '400');
-    const quota = await reserveAiQuota(
-      c.env.USER_DB,
-      getDayPt(now),
-      auth.userId,
-      userCap,
-      globalCap,
-      now,
-    );
+    const quota = await reserveAiQuota(c.env.USER_DB, dayPt, auth.userId, userCap, globalCap, now);
     if (!quota.allowed) {
       return c.json(
         {
@@ -282,6 +278,7 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
         429,
       );
     }
+    quotaReserved = true;
   }
 
   try {
@@ -303,10 +300,17 @@ lookupRoutes.post('/enrich', requireAuth, async (c) => {
 
     return c.json({ ...enriched, cached: false } satisfies EnrichResponse);
   } catch (err) {
+    if (quotaReserved) {
+      await refundAiQuota(c.env.USER_DB, dayPt, auth.userId, Date.now()).catch(() => {});
+    }
+    console.error(
+      '[enformesis-api] gemini enrich failed:',
+      err instanceof Error ? err.message : err,
+    );
     return c.json(
       {
         error: 'enrichment_failed',
-        message: err instanceof Error ? err.message : 'Upstream AI error',
+        message: 'AI enrichment is temporarily unavailable. Please try again shortly.',
       },
       502,
     );

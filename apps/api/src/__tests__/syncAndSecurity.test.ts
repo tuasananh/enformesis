@@ -59,7 +59,10 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
   let accessToken: string;
 
   beforeEach(async () => {
-    const u = createSqliteD1([resolve(API_ROOT, 'migrations/user/0001_init.sql')]);
+    const u = createSqliteD1([
+      resolve(API_ROOT, 'migrations/user/0001_init.sql'),
+      resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
+    ]);
     const d = createSqliteD1([resolve(API_ROOT, 'migrations/dict/0001_init.sql')]);
     userRaw = u.raw;
     env = { USER_DB: u.d1, DICT_DB: d.d1, JWT_SECRET };
@@ -162,16 +165,20 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
     expect(badRes.status).toBe(400);
   });
 
-  it('keeps paginated keyset queries index-backed with zero full-table SCANs', () => {
+  it('keeps paginated keyset and session family queries index-backed with zero SCAN or TEMP B-TREE', () => {
     const queries = [
-      `EXPLAIN QUERY PLAN SELECT * FROM vocab_entries WHERE user_id = 'u1' AND sync_seq >= 1 AND sync_seq <= 10 AND (sync_seq > 1 OR id > 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
-      `EXPLAIN QUERY PLAN SELECT * FROM cards WHERE user_id = 'u1' AND sync_seq >= 1 AND sync_seq <= 10 AND (sync_seq > 1 OR id > 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
-      `EXPLAIN QUERY PLAN SELECT * FROM review_logs WHERE user_id = 'u1' AND sync_seq >= 1 AND sync_seq <= 10 AND (sync_seq > 1 OR id > 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
+      `EXPLAIN QUERY PLAN SELECT * FROM mistakes WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
+      `EXPLAIN QUERY PLAN SELECT * FROM vocab_entries WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
+      `EXPLAIN QUERY PLAN SELECT * FROM paraphrase_pairs WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
+      `EXPLAIN QUERY PLAN SELECT * FROM cards WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
+      `EXPLAIN QUERY PLAN SELECT * FROM review_logs WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
+      `EXPLAIN QUERY PLAN UPDATE sessions SET revoked_at = 1 WHERE token_family_id = 'fam-1' AND revoked_at = 0`,
     ];
     for (const q of queries) {
       const plan = userRaw.prepare(q).all() as Array<{ detail: string }>;
       const text = plan.map((p) => p.detail).join(' | ');
       expect(text).not.toMatch(/\bSCAN\b/);
+      expect(text).not.toMatch(/TEMP B-TREE/);
     }
   });
 
@@ -202,9 +209,12 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
       getJwtSecret(defaultOriginsEnv, 'https://enformesis.example.com/api/auth/me'),
     ).toThrow(/JWT_SECRET/);
 
-    // Localhost dev still resolves without requiring a secret
+    // Localhost dev (IPv4 and bracketed IPv6) still resolves without requiring a secret
     expect(
       getJwtSecret(defaultOriginsEnv, 'http://localhost:8787/api/auth/me').length,
+    ).toBeGreaterThanOrEqual(32);
+    expect(
+      getJwtSecret(defaultOriginsEnv, 'http://[::1]:8787/api/auth/me').length,
     ).toBeGreaterThanOrEqual(32);
   });
 });

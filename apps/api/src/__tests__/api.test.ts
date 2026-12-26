@@ -27,7 +27,10 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
   let accessToken: string;
 
   beforeEach(async () => {
-    const u = createSqliteD1([resolve(API_ROOT, 'migrations/user/0001_init.sql')]);
+    const u = createSqliteD1([
+      resolve(API_ROOT, 'migrations/user/0001_init.sql'),
+      resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
+    ]);
     const d = createSqliteD1([
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
       resolve(API_ROOT, 'migrations/dict/0002_seed_core_ielts.sql'),

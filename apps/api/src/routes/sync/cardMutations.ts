@@ -14,25 +14,33 @@ export async function upsertCard(
   serverNow: number,
   idRemap: Record<string, string>,
   preserveExistingOnConflict: boolean = false,
-): Promise<{ canonicalId: string; conflict: StudyCard | null }> {
+): Promise<{
+  canonicalId: string;
+  conflict: StudyCard | null;
+  previousHeadLogId: string | null;
+  skippedMissingParent?: boolean;
+}> {
   const clampedTs = clampClientTs(c.client_updated_at, serverNow);
   const clampedFlagsTs = clampClientTs(c.flags_updated_at, serverNow);
   const entryId = c.entry_id ? (idRemap[c.entry_id] ?? c.entry_id) : null;
   const paraphraseId = c.paraphrase_id ? (idRemap[c.paraphrase_id] ?? c.paraphrase_id) : null;
 
-  // Check if parent is soft-deleted — never resurrect zombie child cards!
+  // Check parent existence and soft-delete status (prevents zombie cards & FK 500 poison pills)
+  let parentExists = false;
   let parentDeletedAt = 0;
   if (entryId) {
     const pRow = await db
       .prepare('SELECT deleted_at FROM vocab_entries WHERE user_id = ? AND id = ?')
       .bind(userId, entryId)
       .first<{ deleted_at: number }>();
+    parentExists = Boolean(pRow);
     parentDeletedAt = pRow?.deleted_at ?? 0;
   } else if (paraphraseId) {
     const pRow = await db
       .prepare('SELECT deleted_at FROM paraphrase_pairs WHERE user_id = ? AND id = ?')
       .bind(userId, paraphraseId)
       .first<{ deleted_at: number }>();
+    parentExists = Boolean(pRow);
     parentDeletedAt = pRow?.deleted_at ?? 0;
   }
 
@@ -65,7 +73,11 @@ export async function upsertCard(
 
   if (existingRow) {
     if (preserveExistingOnConflict) {
-      return { canonicalId: existingRow.id, conflict: null };
+      return {
+        canonicalId: existingRow.id,
+        conflict: null,
+        previousHeadLogId: existingRow.last_review_log_id,
+      };
     }
 
     const finalDeleted =
@@ -124,9 +136,26 @@ export async function upsertCard(
         .prepare('SELECT * FROM cards WHERE user_id = ? AND id = ?')
         .bind(userId, existingRow.id)
         .first<Record<string, unknown>>();
-      return { canonicalId: existingRow.id, conflict: updated ? rowToCard(updated) : null };
+      return {
+        canonicalId: existingRow.id,
+        conflict: updated ? rowToCard(updated) : null,
+        previousHeadLogId: existingRow.last_review_log_id,
+      };
     }
-    return { canonicalId: existingRow.id, conflict: null };
+    return {
+      canonicalId: existingRow.id,
+      conflict: null,
+      previousHeadLogId: existingRow.last_review_log_id,
+    };
+  }
+
+  if (!parentExists) {
+    return {
+      canonicalId: c.id,
+      conflict: null,
+      previousHeadLogId: null,
+      skippedMissingParent: true,
+    };
   }
 
   const finalDeleted = parentDeletedAt > 0 ? parentDeletedAt : c.deleted_at;
@@ -165,7 +194,7 @@ export async function upsertCard(
     )
     .run();
 
-  return { canonicalId: c.id, conflict: null };
+  return { canonicalId: c.id, conflict: null, previousHeadLogId: null };
 }
 
 export async function applyReviewLog(
@@ -175,6 +204,7 @@ export async function applyReviewLog(
   seq: number,
   idRemap: Record<string, string>,
   fsrsParams: FsrsParams,
+  prePushCardHeads?: Map<string, string | null>,
 ): Promise<StudyCard | null> {
   const cardId = idRemap[log.card_id] ?? log.card_id;
   const cardRow = await db
@@ -184,6 +214,9 @@ export async function applyReviewLog(
   if (!cardRow) return null;
 
   const existingCard = rowToCard(cardRow);
+  const priorHead = prePushCardHeads?.has(cardId)
+    ? (prePushCardHeads.get(cardId) ?? null)
+    : existingCard.last_review_log_id;
   const existingLog = await db
     .prepare('SELECT id, revoked_at FROM review_logs WHERE user_id = ? AND id = ?')
     .bind(userId, log.id)
@@ -228,17 +261,17 @@ export async function applyReviewLog(
     )
     .run();
 
-  // Conflict-only replay trigger:
+  // Conflict-only replay trigger (evaluated against pre-push head so same-batch upsertCard cannot mask branches):
   // 1) Undo / revoke happened (revoked_at > 0), OR
-  // 2) Concurrent multi-device review detected (prev_log_id !== existingCard.last_review_log_id AND not already applied)
+  // 2) Concurrent multi-device review detected (prev_log_id !== priorHead AND not an idempotent resend of priorHead)
   const isUndo = log.revoked_at > 0 && (!existingLog || existingLog.revoked_at === 0);
-  const isAlreadyHead = existingCard.last_review_log_id === log.id;
-  const isConcurrentBranch =
-    !isAlreadyHead &&
-    existingCard.last_review_log_id !== null &&
-    log.prev_log_id !== existingCard.last_review_log_id;
+  const isAlreadyHead = existingLog !== null && priorHead === log.id;
+  const isConcurrentBranch = !isAlreadyHead && priorHead !== null && log.prev_log_id !== priorHead;
 
   if (!isUndo && !isConcurrentBranch) {
+    if (log.revoked_at === 0) {
+      prePushCardHeads?.set(cardId, log.id);
+    }
     return null;
   }
 
@@ -252,6 +285,7 @@ export async function applyReviewLog(
 
   const allLogs = (logsRes.results ?? []).map(rowToReviewLog);
   const replayed = replayCardReviews(existingCard, allLogs, fsrsParams);
+  prePushCardHeads?.set(cardId, replayed.last_review_log_id);
 
   await db
     .prepare(
