@@ -58,7 +58,7 @@ export interface LocalDeviceSecretRecord {
   updated_at: number;
 }
 
-export const DEFAULT_USER_PREFERENCES: UserPreferences = {
+const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showVietnamese: true,
   defaultAccent: 'uk',
   commuteQuietMode: false,
@@ -140,7 +140,7 @@ async function enqueueMutation(
   });
 }
 
-export function buildDefaultSyncMeta(userId: string): SyncMetaRecord {
+function buildDefaultSyncMeta(userId: string): SyncMetaRecord {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh';
   return {
     user_id: userId,

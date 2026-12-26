@@ -13,14 +13,14 @@ export interface Bindings {
   ALLOWED_EXTENSION_IDS?: string;
 }
 
-export interface AuthContext {
+interface AuthContext {
   userId: string;
   sessionId: string;
   clientType: 'pwa' | 'extension';
   tokenVersion: number;
 }
 
-export interface AppVariables {
+interface AppVariables {
   auth?: AuthContext;
 }
 
