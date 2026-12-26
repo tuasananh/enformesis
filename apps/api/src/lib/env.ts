@@ -29,10 +29,31 @@ export interface AppEnv {
   Variables: AppVariables;
 }
 
-export function getJwtSecret(env: Bindings): string {
-  return env.JWT_SECRET && env.JWT_SECRET.length >= 16
-    ? env.JWT_SECRET
-    : 'enformesis-local-dev-insecure-secret-key-change-me';
+const LOCAL_DEV_JWT_FALLBACK = 'enformesis-local-dev-insecure-secret-key-change-me';
+
+function isLocalOrigin(rawUrl: string | undefined): boolean {
+  if (!rawUrl || !rawUrl.trim()) return true;
+  try {
+    const { hostname } = new URL(rawUrl);
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
+export function getJwtSecret(env: Bindings, requestUrl?: string): string {
+  const configured = env.JWT_SECRET?.trim() ?? '';
+  if (configured.length >= 32) {
+    return configured;
+  }
+
+  const isLocalDev =
+    isLocalOrigin(env.API_ORIGIN) && isLocalOrigin(env.PWA_ORIGIN) && isLocalOrigin(requestUrl);
+  if (!isLocalDev) {
+    throw new Error('JWT_SECRET must be configured with at least 32 characters outside local dev');
+  }
+
+  return configured.length >= 16 ? configured : LOCAL_DEV_JWT_FALLBACK;
 }
 
 export function getDayPt(nowMs: number = Date.now()): string {

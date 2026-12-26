@@ -197,7 +197,15 @@ authRoutes.get('/google/callback', async (c) => {
       .run();
   }
 
-  const issued = await issueSessionTokens(c.env, userId, tokenVersion, 'pwa', 'Browser PWA');
+  const issued = await issueSessionTokens(
+    c.env,
+    userId,
+    tokenVersion,
+    'pwa',
+    'Browser PWA',
+    undefined,
+    c.req.url,
+  );
   setSessionCookies(c, issued.accessJwt, issued.refreshToken);
 
   const targetBase = parsedState.returnOrigin || new URL(c.req.url).origin;
@@ -330,6 +338,7 @@ authRoutes.post('/refresh', async (c) => {
     session.client_type,
     session.device_label,
     session.token_family_id,
+    c.req.url,
   );
 
   if (session.client_type === 'pwa' && !bodyToken) {
@@ -466,6 +475,8 @@ authRoutes.post('/pair/exchange', async (c) => {
     user.token_version,
     'extension',
     parsed.data.device_label,
+    undefined,
+    c.req.url,
   );
 
   return c.json({

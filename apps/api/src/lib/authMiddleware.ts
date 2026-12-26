@@ -20,7 +20,7 @@ async function resolveAuth(c: Parameters<MiddlewareHandler<AppEnv>>[0]) {
 
   if (!rawToken) return null;
 
-  const payload = await verifyAccessJwt(rawToken, getJwtSecret(c.env));
+  const payload = await verifyAccessJwt(rawToken, getJwtSecret(c.env, c.req.url));
   if (!payload) return null;
 
   // Enforce same-origin CSRF check on cookie-authenticated state-changing requests

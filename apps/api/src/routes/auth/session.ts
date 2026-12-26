@@ -39,6 +39,7 @@ export async function issueSessionTokens(
   clientType: 'pwa' | 'extension',
   deviceLabel: string = '',
   existingFamilyId?: string,
+  requestUrl?: string,
 ): Promise<{ sessionId: string; accessJwt: string; refreshToken: string; expiresAt: number }> {
   const now = Date.now();
   const sessionId = uuidv7(now);
@@ -71,7 +72,7 @@ export async function issueSessionTokens(
       sid: sessionId,
       tv: tokenVersion,
     },
-    getJwtSecret(env),
+    getJwtSecret(env, requestUrl),
     ACCESS_TTL_SEC,
   );
 
