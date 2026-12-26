@@ -1,14 +1,59 @@
 import {
   scheduleCardReview,
   undoCardReview,
+  type FsrsParams,
   type MistakeEntry,
   type ParaphrasePair,
   type ReviewLog,
   type StudyCard,
+  type SyncedUserSettings,
+  type UserPreferences,
   type VocabEntry,
 } from '@enformesis/shared';
 import { saveParaphraseOffline, saveVocabOffline } from './contentRepo';
 import { db, enqueueMutation, getOrCreateSyncMeta, type EnformesisDB } from './schema';
+
+export interface UserSettingsPatch {
+  timezone?: string;
+  dayStart?: number;
+  fsrsParams?: Partial<FsrsParams>;
+  preferences?: Partial<UserPreferences>;
+}
+
+export async function saveUserSettingsOffline(
+  userId: string,
+  patch: UserSettingsPatch,
+  database: EnformesisDB = db,
+  now: number = Date.now(),
+): Promise<SyncedUserSettings> {
+  return database.transaction('rw', database.sync_meta, database.sync_queue, async () => {
+    const current = await getOrCreateSyncMeta(userId, database);
+    const updatedMeta = {
+      ...current,
+      timezone: patch.timezone ?? current.timezone,
+      dayStart: patch.dayStart ?? current.dayStart,
+      fsrsParams: patch.fsrsParams
+        ? { ...current.fsrsParams, ...patch.fsrsParams }
+        : current.fsrsParams,
+      preferences: patch.preferences
+        ? { ...current.preferences, ...patch.preferences }
+        : current.preferences,
+      settingsUpdatedAt: now,
+    };
+
+    const payload: SyncedUserSettings = {
+      timezone: updatedMeta.timezone,
+      day_start: updatedMeta.dayStart,
+      fsrs_params: updatedMeta.fsrsParams,
+      preferences: updatedMeta.preferences,
+      settings_updated_at: now,
+    };
+
+    await database.sync_meta.put(updatedMeta);
+    await enqueueMutation(database, userId, 'settings', userId, payload, now);
+    return payload;
+  });
+}
 
 export async function recordReviewOffline(
   card: StudyCard,

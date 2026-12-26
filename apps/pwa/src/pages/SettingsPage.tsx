@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, KeyRound, Link2, LogIn, LogOut, ShieldCheck } from 'lucide-react';
-import { db, getOrCreateSyncMeta, purgeUserLocalData, readSyncMeta } from '../db/dexie';
+import { db, purgeUserLocalData, readSyncMeta, saveUserSettingsOffline } from '../db/dexie';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
+import { scheduleDebouncedSync } from '../sync/syncEngine';
 
 export function SettingsPage() {
   const { user, setUser, defaultAccent, setDefaultAccent, theme, setTheme, showToast } =
@@ -23,15 +24,24 @@ export function SettingsPage() {
 
   const handleSaveFsrs = async (nextRetention: number) => {
     setDraftRetention(nextRetention);
-    const current = await getOrCreateSyncMeta(userId);
-    const now = Date.now();
-    await db.sync_meta.put({
-      ...current,
-      fsrsParams: { ...current.fsrsParams, request_retention: nextRetention },
-      settingsUpdatedAt: now,
+    await saveUserSettingsOffline(userId, {
+      fsrsParams: { request_retention: nextRetention },
     });
     setDraftRetention(null);
     showToast(`FSRS target retention set to ${Math.round(nextRetention * 100)}%.`);
+    scheduleDebouncedSync(userId);
+  };
+
+  const handleAccentChange = async (accent: 'uk' | 'us') => {
+    setDefaultAccent(accent);
+    await saveUserSettingsOffline(userId, { preferences: { defaultAccent: accent } });
+    scheduleDebouncedSync(userId);
+  };
+
+  const handleThemeChange = async (nextTheme: 'system' | 'light' | 'dark') => {
+    setTheme(nextTheme);
+    await saveUserSettingsOffline(userId, { preferences: { theme: nextTheme } });
+    scheduleDebouncedSync(userId);
   };
 
   const handleSaveByok = async () => {
@@ -171,7 +181,7 @@ export function SettingsPage() {
             <label className="mb-1 block text-xs font-medium">Default Audio Accent</label>
             <select
               value={defaultAccent}
-              onChange={(e) => setDefaultAccent(e.target.value as 'uk' | 'us')}
+              onChange={(e) => void handleAccentChange(e.target.value as 'uk' | 'us')}
               className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
             >
               <option value="uk">British (UK — IELTS Primary)</option>
@@ -182,7 +192,9 @@ export function SettingsPage() {
             <label className="mb-1 block text-xs font-medium">Theme</label>
             <select
               value={theme}
-              onChange={(e) => setTheme(e.target.value as 'system' | 'light' | 'dark')}
+              onChange={(e) =>
+                void handleThemeChange(e.target.value as 'system' | 'light' | 'dark')
+              }
               className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
             >
               <option value="system">System</option>

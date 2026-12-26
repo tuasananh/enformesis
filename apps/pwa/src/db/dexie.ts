@@ -12,6 +12,7 @@ export {
   migrateGuestLocalRecords,
   purgeUserLocalData,
   recordReviewOffline,
+  saveUserSettingsOffline,
   seedStarterIeltsDeck,
   toggleSuspendCardOffline,
   undoReviewOffline,
