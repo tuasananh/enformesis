@@ -1,19 +1,48 @@
-import { useEffect, useState } from 'react';
-import { Download, PlusSquare, Share, Smartphone, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Compass, Copy, Download, PlusSquare, Share, Smartphone, X } from 'lucide-react';
 import { dismissPwaInstallBanner, triggerPwaInstall, usePwaInstall } from '../lib/pwaInstall';
 import { useUiStore } from '../store/uiStore';
 
-function IosInstallModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+function IosInstallDialogContent({ onClose }: { onClose: () => void }) {
+  const showToast = useUiStore((s) => s.showToast);
+  const [copied, setCopied] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
-    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+    };
+  }, [onClose]);
 
-  if (!open) return null;
+  const handleCopyLink = async () => {
+    const url = window.location.href;
+    if (!navigator.clipboard?.writeText) {
+      showToast('Copy the URL from your address bar and open it in Safari.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      showToast('Link copied — paste it into Safari.');
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+      resetTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        resetTimerRef.current = null;
+      }, 2000);
+    } catch {
+      showToast('Could not copy link. Copy the URL from your address bar.');
+    }
+  };
 
   return (
     <div
@@ -49,10 +78,42 @@ function IosInstallModal({ open, onClose }: { open: boolean; onClose: () => void
         <ol className="mt-4 space-y-3 text-xs text-stone-700 dark:text-slate-300">
           <li className="flex items-start gap-2.5">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-oxford-soft text-oxford dark:bg-indigo-950/70 dark:text-indigo-300">
+              <Compass className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5 leading-relaxed">
+              <div>
+                Open this page in <strong className="font-semibold">Safari</strong>{' '}
+                <span className="text-stone-muted dark:text-slate-400">
+                  (Brave and in-app browsers don&apos;t show the install option).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleCopyLink();
+                }}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    Copied link
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    Copy link
+                  </>
+                )}
+              </button>
+            </div>
+          </li>
+          <li className="flex items-start gap-2.5">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-oxford-soft text-oxford dark:bg-indigo-950/70 dark:text-indigo-300">
               <Share className="h-3.5 w-3.5" />
             </span>
             <span className="pt-0.5 leading-relaxed">
-              Tap the <strong className="font-semibold">Share</strong> button in your browser
+              Tap the <strong className="font-semibold">Share</strong> button in Safari&apos;s
               toolbar.
             </span>
           </li>
@@ -77,6 +138,11 @@ function IosInstallModal({ open, onClose }: { open: boolean; onClose: () => void
       </div>
     </div>
   );
+}
+
+function IosInstallModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  return <IosInstallDialogContent onClose={onClose} />;
 }
 
 function useInstallTrigger() {
