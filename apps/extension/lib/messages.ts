@@ -1,4 +1,5 @@
 import type { EnrichResponse, LookupResponse, QuestionType, Skill } from '@enformesis/shared';
+import type { FocusModeState, FocusScope } from './focusMode';
 import type { ExtensionAuthState, ExtensionSettings } from './storage';
 
 export type ExtMessage =
@@ -48,13 +49,31 @@ export type ExtMessage =
   | { type: 'PAIR_EXCHANGE'; pairCode: string }
   | { type: 'FLUSH_PENDING_CAPTURES' }
   | { type: 'GET_STATUS' }
-  | { type: 'DISCONNECT' };
+  | { type: 'DISCONNECT' }
+  | { type: 'CHECK_FOCUS_MODE' }
+  | {
+      type: 'START_FOCUS_MODE';
+      scope: FocusScope;
+      tabId: number | null;
+      durationMinutes: number | null;
+    }
+  | { type: 'EXTEND_FOCUS_MODE'; addMinutes: number }
+  | { type: 'EXPAND_FOCUS_TO_ALL_TABS' }
+  | { type: 'END_FOCUS_MODE' };
 
 export interface StatusResponse {
   auth: ExtensionAuthState;
   settings: ExtensionSettings;
   pendingCaptures: number;
+  focusMode: FocusModeState | null;
 }
+
+export interface CheckFocusModeResponse {
+  active: boolean;
+}
+
+export type FocusModeActionResponse =
+  { ok: true; focusMode: FocusModeState | null } | { ok: false; error: string };
 
 export type PairExchangeResponse =
   | {

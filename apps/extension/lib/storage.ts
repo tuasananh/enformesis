@@ -1,8 +1,10 @@
+import type { FocusScope } from './focusMode';
+
 export interface ExtensionSettings {
   apiOrigin: string;
   pwaOrigin: string;
   doubleClickEnabled: boolean;
-  study4QuietInExamMode: boolean;
+  defaultFocusScope: FocusScope;
   showVietnamese: boolean;
   defaultAccent: 'uk' | 'us';
 }
@@ -35,7 +37,7 @@ export const DEFAULT_EXT_SETTINGS: ExtensionSettings = {
   apiOrigin: (envApiOrigin || 'http://localhost:8787').replace(/\/+$/, ''),
   pwaOrigin: (envPwaOrigin || envApiOrigin || 'http://localhost:5173').replace(/\/+$/, ''),
   doubleClickEnabled: true,
-  study4QuietInExamMode: true,
+  defaultFocusScope: 'all',
   showVietnamese: true,
   defaultAccent: 'uk',
 };
@@ -49,9 +51,28 @@ const KEYS = {
 
 export async function readSettings(): Promise<ExtensionSettings> {
   const res = await chrome.storage.local.get(KEYS.settings);
+  const stored = (res[KEYS.settings] as Partial<ExtensionSettings> | undefined) ?? {};
+  const defaultFocusScope: FocusScope = stored.defaultFocusScope === 'tab' ? 'tab' : 'all';
+  const defaultAccent = stored.defaultAccent === 'us' ? 'us' : 'uk';
   return {
-    ...DEFAULT_EXT_SETTINGS,
-    ...(res[KEYS.settings] as Partial<ExtensionSettings> | undefined),
+    apiOrigin:
+      typeof stored.apiOrigin === 'string' && stored.apiOrigin.trim().length > 0
+        ? stored.apiOrigin
+        : DEFAULT_EXT_SETTINGS.apiOrigin,
+    pwaOrigin:
+      typeof stored.pwaOrigin === 'string' && stored.pwaOrigin.trim().length > 0
+        ? stored.pwaOrigin
+        : DEFAULT_EXT_SETTINGS.pwaOrigin,
+    doubleClickEnabled:
+      typeof stored.doubleClickEnabled === 'boolean'
+        ? stored.doubleClickEnabled
+        : DEFAULT_EXT_SETTINGS.doubleClickEnabled,
+    defaultFocusScope,
+    showVietnamese:
+      typeof stored.showVietnamese === 'boolean'
+        ? stored.showVietnamese
+        : DEFAULT_EXT_SETTINGS.showVietnamese,
+    defaultAccent,
   };
 }
 

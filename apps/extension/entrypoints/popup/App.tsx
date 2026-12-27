@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { isSafeHttpUrl } from '@enformesis/shared';
+import type { FocusModeState, FocusScope } from '../../lib/focusMode';
 import type {
   CaptureMessageResponse,
   FlushCapturesResponse,
@@ -16,6 +17,7 @@ import {
   type ExtensionSettings,
   type PendingParaphrasePin,
 } from '../../lib/storage';
+import { FocusModeCard } from './FocusModeCard';
 
 export function PopupApp() {
   const [auth, setAuth] = useState<ExtensionAuthState>({
@@ -24,6 +26,8 @@ export function PopupApp() {
     user: null,
   });
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_EXT_SETTINGS);
+  const [focusMode, setFocusMode] = useState<FocusModeState | null>(null);
+  const [currentTabId, setCurrentTabId] = useState<number | null>(null);
   const [apiOriginDraft, setApiOriginDraft] = useState(DEFAULT_EXT_SETTINGS.apiOrigin);
   const [pendingCaptures, setPendingCaptures] = useState(0);
   const [pinnedPhrase, setPinnedPhrase] = useState<PendingParaphrasePin | null>(null);
@@ -34,13 +38,19 @@ export function PopupApp() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadStatus = async () => {
-    const [res, pin] = await Promise.all([
+    const [tabs, res, pin] = await Promise.all([
+      chrome.tabs?.query
+        ? chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])
+        : Promise.resolve([]),
       chrome.runtime.sendMessage({ type: 'GET_STATUS' }) as Promise<StatusResponse>,
       readParaphrasePin(),
     ]);
+    const activeTabId = typeof tabs[0]?.id === 'number' ? tabs[0].id : null;
+    setCurrentTabId(activeTabId);
     if (res) {
       setAuth(res.auth);
       setSettings(res.settings);
+      setFocusMode(res.focusMode ?? null);
       setApiOriginDraft(res.settings.apiOrigin);
       setPendingCaptures(res.pendingCaptures ?? 0);
     }
@@ -50,14 +60,20 @@ export function PopupApp() {
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
+      chrome.tabs?.query
+        ? chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])
+        : Promise.resolve([]),
       chrome.runtime.sendMessage({ type: 'GET_STATUS' }),
       readParaphrasePin(),
-    ]).then(([res, pin]) => {
+    ]).then(([tabs, res, pin]) => {
       const typed = res as StatusResponse | undefined;
       if (!cancelled) {
+        const activeTabId = typeof tabs[0]?.id === 'number' ? tabs[0].id : null;
+        setCurrentTabId(activeTabId);
         if (typed) {
           setAuth(typed.auth);
           setSettings(typed.settings);
+          setFocusMode(typed.focusMode ?? null);
           setApiOriginDraft(typed.settings.apiOrigin);
           setPendingCaptures(typed.pendingCaptures ?? 0);
         }
@@ -67,6 +83,13 @@ export function PopupApp() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  const handleFocusUpdate = useCallback((next: FocusModeState | null, savedScope?: FocusScope) => {
+    setFocusMode(next);
+    if (savedScope) {
+      setSettings((prev) => ({ ...prev, defaultFocusScope: savedScope }));
+    }
   }, []);
 
   const handlePair = async (e: React.FormEvent) => {
@@ -262,6 +285,17 @@ export function PopupApp() {
         )}
       </div>
 
+      {/* Focus Mode */}
+      <FocusModeCard
+        focusMode={focusMode}
+        currentTabId={currentTabId}
+        defaultScope={settings.defaultFocusScope}
+        doubleClickEnabled={settings.doubleClickEnabled}
+        onUpdate={handleFocusUpdate}
+        onStatus={setStatusMsg}
+        onError={setErrorMsg}
+      />
+
       {/* Active Paraphrase Pin */}
       {pinnedPhrase && (
         <div className="box">
@@ -346,14 +380,6 @@ export function PopupApp() {
             type="checkbox"
             checked={settings.doubleClickEnabled}
             onChange={(e) => void updateSetting('doubleClickEnabled', e.target.checked)}
-          />
-        </label>
-        <label className="toggle-row">
-          <span>Quiet during Study4 timed tests (hold Shift)</span>
-          <input
-            type="checkbox"
-            checked={settings.study4QuietInExamMode}
-            onChange={(e) => void updateSetting('study4QuietInExamMode', e.target.checked)}
           />
         </label>
         <label className="toggle-row">

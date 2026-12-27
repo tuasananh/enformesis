@@ -6,11 +6,26 @@ import {
   handleCaptureVocab,
 } from '../lib/captureHandlers';
 import { FLUSH_ALARM_NAME, flushLocalFallbackCaptures } from '../lib/captureQueue';
+import {
+  endFocusMode,
+  expandFocusModeToAllTabs,
+  extendFocusMode,
+  FOCUS_END_ALARM_NAME,
+  FOCUS_TICK_ALARM_NAME,
+  getActiveFocusMode,
+  handleFocusedTabRemoved,
+  handleFocusedTabUpdated,
+  isFocusActiveForTab,
+  startFocusMode,
+  syncFocusModeState,
+} from '../lib/focusMode';
 import type {
   AudioMessageResponse,
+  CheckFocusModeResponse,
   EnrichMessageResponse,
   ExtMessage,
   FlushCapturesResponse,
+  FocusModeActionResponse,
   LookupMessageResponse,
   PairExchangeResponse,
 } from '../lib/messages';
@@ -21,6 +36,7 @@ import {
   readSettings,
   removeLocalFallbackCapturesForUser,
   writeAuth,
+  writeSettings,
 } from '../lib/storage';
 
 const PRIVILEGED_MESSAGE_TYPES = new Set<ExtMessage['type']>([
@@ -28,6 +44,10 @@ const PRIVILEGED_MESSAGE_TYPES = new Set<ExtMessage['type']>([
   'PAIR_EXCHANGE',
   'FLUSH_PENDING_CAPTURES',
   'DISCONNECT',
+  'START_FOCUS_MODE',
+  'EXTEND_FOCUS_MODE',
+  'EXPAND_FOCUS_TO_ALL_TABS',
+  'END_FOCUS_MODE',
 ]);
 
 function safeSourceSiteFromUrl(rawUrl: string | undefined): string {
@@ -158,7 +178,10 @@ async function handlePairExchange(pairCode: string): Promise<PairExchangeRespons
   }
 }
 
-export async function dispatchExtMessage(message: ExtMessage): Promise<unknown> {
+export async function dispatchExtMessage(
+  message: ExtMessage,
+  sender?: MessageSenderInfo,
+): Promise<unknown> {
   switch (message.type) {
     case 'LOOKUP_TERM':
       return handleLookup(message.term);
@@ -179,16 +202,50 @@ export async function dispatchExtMessage(message: ExtMessage): Promise<unknown> 
       return { ok: true, ...res } satisfies FlushCapturesResponse;
     }
     case 'GET_STATUS': {
-      const auth = await readAuth();
-      const pendingCaptures = await countLocalFallbackCaptures();
+      const [auth, pendingCaptures, settings, focusMode] = await Promise.all([
+        readAuth(),
+        countLocalFallbackCaptures(),
+        readSettings(),
+        syncFocusModeState(),
+      ]);
       if (auth.accessToken && pendingCaptures > 0) {
         void flushLocalFallbackCaptures(apiFetchAuthed);
       }
       return {
         auth,
-        settings: await readSettings(),
+        settings,
         pendingCaptures,
+        focusMode,
       };
+    }
+    case 'CHECK_FOCUS_MODE': {
+      const state = await getActiveFocusMode();
+      return {
+        active: isFocusActiveForTab(state, sender?.tab?.id),
+      } satisfies CheckFocusModeResponse;
+    }
+    case 'START_FOCUS_MODE': {
+      const res = await startFocusMode({
+        scope: message.scope,
+        tabId: message.tabId,
+        durationMinutes: message.durationMinutes,
+      });
+      if (res.ok) {
+        await writeSettings({ defaultFocusScope: message.scope });
+      }
+      return res satisfies FocusModeActionResponse;
+    }
+    case 'EXTEND_FOCUS_MODE': {
+      const res = await extendFocusMode(message.addMinutes);
+      return res satisfies FocusModeActionResponse;
+    }
+    case 'EXPAND_FOCUS_TO_ALL_TABS': {
+      const res = await expandFocusModeToAllTabs();
+      return res satisfies FocusModeActionResponse;
+    }
+    case 'END_FOCUS_MODE': {
+      await endFocusMode();
+      return { ok: true, focusMode: null } satisfies FocusModeActionResponse;
     }
     case 'DISCONNECT': {
       const current = await readAuth();
@@ -211,15 +268,29 @@ export default defineBackground(() => {
       });
     });
     void flushLocalFallbackCaptures(apiFetchAuthed);
+    void syncFocusModeState();
   });
 
   chrome.runtime.onStartup?.addListener(() => {
     void flushLocalFallbackCaptures(apiFetchAuthed);
+    void syncFocusModeState();
   });
 
   chrome.alarms?.onAlarm?.addListener((alarm) => {
     if (alarm.name === FLUSH_ALARM_NAME) {
       void flushLocalFallbackCaptures(apiFetchAuthed);
+    } else if (alarm.name === FOCUS_END_ALARM_NAME || alarm.name === FOCUS_TICK_ALARM_NAME) {
+      void syncFocusModeState();
+    }
+  });
+
+  chrome.tabs?.onRemoved?.addListener((tabId) => {
+    void handleFocusedTabRemoved(tabId);
+  });
+
+  chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
+    if (changeInfo.status === 'loading' || changeInfo.status === 'complete') {
+      void handleFocusedTabUpdated(tabId);
     }
   });
 
@@ -254,7 +325,7 @@ export default defineBackground(() => {
       return false;
     }
 
-    void dispatchExtMessage(message)
+    void dispatchExtMessage(message, sender)
       .then((res) => {
         if (typeof sendResponse === 'function') {
           sendResponse(res);

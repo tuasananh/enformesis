@@ -1,13 +1,9 @@
 import { extractSurroundingSentence } from '@enformesis/shared';
+import { FOCUS_MODE_STORAGE_KEY, isCurrentTabFocusActive } from '../lib/focusMode';
 import { closePopover, getPopoverHost, openLookupPopover } from '../lib/popover';
 import { readSettings } from '../lib/storage';
 
-function isStudy4TimedExamMode(): boolean {
-  const host = window.location.hostname.toLowerCase();
-  if (!host.includes('study4.com')) return false;
-  const path = window.location.pathname.toLowerCase();
-  return path.includes('/practice') && !path.includes('/results');
-}
+const YOUTUBE_CAPTION_SELECTOR = '.ytp-caption-segment, ytd-transcript-segment-renderer';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -23,14 +19,24 @@ export default defineContentScript({
       if (e.key === 'Escape') closePopover();
     });
 
+    chrome.storage?.onChanged?.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !(FOCUS_MODE_STORAGE_KEY in changes)) return;
+      if (!getPopoverHost()) return;
+      void isCurrentTabFocusActive().then((active) => {
+        if (active) closePopover();
+      });
+    });
+
     const handleDblClick = async (e: MouseEvent) => {
       const host = getPopoverHost();
       if (host && e.composedPath().includes(host)) return;
 
-      const settings = await readSettings();
-      if (!settings.doubleClickEnabled) return;
-      // Respect Study4 Exam Mode quiet guard unless Shift is held
-      if (settings.study4QuietInExamMode && isStudy4TimedExamMode() && !e.shiftKey) {
+      // YouTube captions & transcripts are handled by youtube.content.ts with timestamp capture.
+      if (
+        window.location.hostname.endsWith('youtube.com') &&
+        e.target instanceof HTMLElement &&
+        e.target.closest(YOUTUBE_CAPTION_SELECTOR)
+      ) {
         return;
       }
 
@@ -52,12 +58,16 @@ export default defineContentScript({
       const idx = fullText.toLowerCase().indexOf(text.toLowerCase());
       const contextSentence =
         idx >= 0 ? extractSurroundingSentence(fullText, idx, idx + text.length) : '';
+      const cursor = { x: e.clientX, y: e.clientY };
+
+      const [settings, focused] = await Promise.all([readSettings(), isCurrentTabFocusActive()]);
+      if (!settings.doubleClickEnabled || focused) return;
 
       await openLookupPopover({
         term: text,
         contextSentence,
         rect,
-        cursor: { x: e.clientX, y: e.clientY },
+        cursor,
       });
     };
 
