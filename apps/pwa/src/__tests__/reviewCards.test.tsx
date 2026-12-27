@@ -3,6 +3,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard, VocabEntry } from '@enformesis/shared';
 import { ReviewCardRenderer, type HydratedReviewCard } from '../components/ReviewCards';
+import {
+  buildClozeOtpModel,
+  composeClozeAnswer,
+  sanitizeClozeOtpInput,
+} from '../components/review/ClozeOtpInput';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -113,7 +118,36 @@ function TestHarness({
   );
 }
 
-describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
+describe('Cloze OTP model helpers', () => {
+  it('prefills first letter, creates exact 1-slot-per-letter count, and caps/strips pasted full words', () => {
+    const model = buildClozeOtpModel('Roadmap');
+    expect(model.firstChar).toBe('R');
+    expect(model.slotCount).toBe(6);
+
+    // Extra characters beyond 6 slots are capped (cannot type "Roadmaps" into 6 slots)
+    expect(sanitizeClozeOtpInput('oadmaps', model)).toBe('oadmap');
+    expect(composeClozeAnswer('oadmap', model)).toBe('Roadmap');
+
+    // Pasting the full word strips the prefilled first letter cleanly
+    expect(sanitizeClozeOtpInput('Roadmap', model)).toBe('oadmap');
+    expect(composeClozeAnswer('', model)).toBe('');
+  });
+
+  it('preserves spaces and hyphens as fixed separators while reconstructing partial and full answers', () => {
+    const phrase = buildClozeOtpModel('take off');
+    expect(phrase.slotCount).toBe(6);
+    expect(sanitizeClozeOtpInput('ake off', phrase)).toBe('akeoff');
+    expect(composeClozeAnswer('akeoff', phrase)).toBe('take off');
+    expect(composeClozeAnswer('ake', phrase)).toBe('take');
+
+    const hyphenated = buildClozeOtpModel('well-known');
+    expect(hyphenated.slotCount).toBe(8);
+    expect(sanitizeClozeOtpInput('ell-known', hyphenated)).toBe('ellknown');
+    expect(composeClozeAnswer('ellknown', hyphenated)).toBe('well-known');
+  });
+});
+
+describe('ReviewCardRenderer Fill in the Blank (cloze) OTP slots', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -132,7 +166,7 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders an inline input with first-letter + underscores placeholder and grades an exact match on submit', () => {
+  it('renders prefilled first letter + exact remaining letter slots and grades full answer on submit', () => {
     const onRevealSpy = vi.fn<(typed?: string) => void>();
     const item: HydratedReviewCard = {
       card: makeCard('cloze'),
@@ -147,25 +181,28 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
       container.querySelector<HTMLInputElement>('input[aria-label="Fill in the blank"]'),
       'cloze input',
     );
-    expect(input.placeholder).toBe('R______');
+    const slots = container.querySelectorAll('[data-slot-index]');
+    expect(slots).toHaveLength(6);
+    expect(container.textContent).toContain('R');
 
     act(() => {
-      setInputValue(input, 'roadmap');
+      setInputValue(input, 'oadmap');
     });
 
-    const form = requireElement(input.closest('form'), 'cloze form');
+    expect(container.querySelectorAll('[data-filled="true"]')).toHaveLength(6);
 
+    const form = requireElement(input.closest('form'), 'cloze form');
     act(() => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
 
-    expect(onRevealSpy).toHaveBeenCalledWith('roadmap');
+    expect(onRevealSpy).toHaveBeenCalledWith('Roadmap');
     expect(container.querySelector('input[aria-label="Fill in the blank"]')).toBeNull();
     expect(container.textContent).toContain('Roadmap');
     expect(container.textContent).toContain('Exact Match ✓');
   });
 
-  it('shows character-level diff banner when a cloze attempt has a typo (even if revealed via Show Answer button)', () => {
+  it('shows character-level diff banner when a partial/mistyped OTP attempt is revealed', () => {
     const item: HydratedReviewCard = {
       card: makeCard('cloze'),
       vocab: makeVocab({
@@ -183,10 +220,11 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
       container.querySelector<HTMLInputElement>('input[aria-label="Fill in the blank"]'),
       'cloze input',
     );
-    expect(input.placeholder).toBe('m________');
+    // "mitigated" has 9 chars -> prefilled 'm' + 8 slots
+    expect(container.querySelectorAll('[data-slot-index]')).toHaveLength(8);
 
     act(() => {
-      setInputValue(input, 'mitigate');
+      setInputValue(input, 'itigate');
     });
 
     const revealBtn = requireElement(
@@ -201,7 +239,7 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
     expect(container.textContent).toContain('Spelling Error (1 char off)');
   });
 
-  it('accepts UK/US spelling variants inside cloze blanks', () => {
+  it('accepts shorter UK/US spelling variants inside cloze OTP slots', () => {
     const item: HydratedReviewCard = {
       card: makeCard('cloze'),
       vocab: makeVocab({
@@ -220,7 +258,7 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
       'cloze input',
     );
     act(() => {
-      setInputValue(input, 'color');
+      setInputValue(input, 'olor');
     });
 
     const form = requireElement(input.closest('form'), 'cloze form');
@@ -231,7 +269,7 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
     expect(container.textContent).toContain('Accepted (UK/US Variant ✓)');
   });
 
-  it('allows Space to reveal when empty without showing a spelling error banner, while permitting spaces in multi-word phrases', () => {
+  it('allows Space to reveal when empty without error banner, while letting multi-word phrases fill across space gaps', () => {
     const onRevealSpy = vi.fn<(typed?: string) => void>();
     const item: HydratedReviewCard = {
       card: makeCard('cloze'),
@@ -250,11 +288,13 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
       container.querySelector<HTMLInputElement>('input[aria-label="Fill in the blank"]'),
       'cloze input',
     );
+    expect(container.querySelectorAll('[data-slot-index]')).toHaveLength(6);
+
     act(() => {
-      setInputValue(input, 'take');
+      setInputValue(input, 'ake');
     });
 
-    // Space when non-empty must NOT trigger reveal so multi-word phrases can be typed
+    // Space when non-empty must NOT trigger reveal
     act(() => {
       input.dispatchEvent(
         new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }),
@@ -262,7 +302,7 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) inline typing', () => {
     });
     expect(onRevealSpy).not.toHaveBeenCalled();
 
-    // Clearing the input and pressing Space flips the card cleanly without error banner
+    // Clearing slots and pressing Space flips cleanly without error banner
     act(() => {
       setInputValue(input, '');
     });

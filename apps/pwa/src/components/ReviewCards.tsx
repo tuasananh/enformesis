@@ -8,6 +8,7 @@ import {
   VocabBackDetails,
   type HydratedReviewCard,
 } from './review/CardShared';
+import { ClozeOtpInput } from './review/ClozeOtpInput';
 
 export type { HydratedReviewCard };
 
@@ -91,24 +92,12 @@ export function ReviewCardRenderer({
     );
   }
 
-  // 2. CONTEXT CLOZE CARD (inline typing with optional flip)
+  // 2. CONTEXT CLOZE CARD (OTP-style prefilled inline slots with optional flip)
   if (card.card_type === 'cloze') {
-    const placeholder = clozeParts
-      ? `${clozeParts.blank[0] ?? ''}${'_'.repeat(Math.max(4, clozeParts.blank.length - 1))}`
-      : '';
-    const blankWidthCh = Math.min(32, Math.max(placeholder.length, typedAnswer.length) + 2);
-
     const handleClozeSubmit = (e: React.FormEvent) => {
       e.preventDefault();
       if (revealed) return;
       onReveal(typedAnswer);
-    };
-
-    const handleClozeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.code === 'Space' && typedAnswer.length === 0) {
-        e.preventDefault();
-        onReveal('');
-      }
     };
 
     return (
@@ -126,22 +115,12 @@ export function ReviewCardRenderer({
                     {clozeParts.blank}
                   </span>
                 ) : (
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    maxLength={200}
-                    value={typedAnswer}
-                    onChange={(e) => onTypedAnswerChange(e.target.value)}
-                    onKeyDown={handleClozeKeyDown}
-                    placeholder={placeholder}
-                    aria-label="Fill in the blank"
-                    enterKeyHint="done"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    style={{ width: `${blankWidthCh}ch` }}
-                    className="mx-1 inline-block max-w-full rounded-lg border-b-2 border-oxford bg-indigo-100/80 px-2.5 py-0.5 text-center font-mono text-lg font-semibold text-ink placeholder:text-oxford/65 focus:ring-2 focus:ring-oxford focus:outline-none sm:text-xl dark:border-indigo-400 dark:bg-indigo-950 dark:text-white dark:placeholder:text-indigo-300/65"
+                  <ClozeOtpInput
+                    blank={clozeParts.blank}
+                    typedAnswer={typedAnswer}
+                    inputRef={inputRef}
+                    onTypedAnswerChange={onTypedAnswerChange}
+                    onSpaceReveal={() => onReveal('')}
                   />
                 )}
                 {clozeParts.after}
@@ -159,7 +138,7 @@ export function ReviewCardRenderer({
 
         {!revealed && clozeParts && (
           <p className="mt-3 text-xs text-stone-muted dark:text-slate-400">
-            Type in the blank and press Enter — or reveal to skip.
+            Fill the remaining letters and press Enter — or reveal to skip.
           </p>
         )}
 
