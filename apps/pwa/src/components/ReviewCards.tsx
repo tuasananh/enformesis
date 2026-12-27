@@ -1,35 +1,43 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Volume2 } from 'lucide-react';
-import { gradeSpelling, renderClozeSentence, type SpellingGradeResult } from '@enformesis/shared';
+import { gradeSpelling, renderClozeSentence } from '@enformesis/shared';
 import { playPronunciation } from '../lib/audio';
-import { AudioButtons, VocabBackDetails, type HydratedReviewCard } from './review/CardShared';
+import {
+  AudioButtons,
+  SpellingGradeBanner,
+  VocabBackDetails,
+  type HydratedReviewCard,
+} from './review/CardShared';
 
 export type { HydratedReviewCard };
 
 interface CardRendererProps {
   item: HydratedReviewCard;
   revealed: boolean;
+  typedAnswer: string;
   showVietnamese: boolean;
   defaultAccent: 'uk' | 'us';
+  onTypedAnswerChange: (value: string) => void;
   onReveal: (typedAnswer?: string) => void;
 }
 
 export function ReviewCardRenderer({
   item,
   revealed,
+  typedAnswer,
   showVietnamese,
   defaultAccent,
+  onTypedAnswerChange,
   onReveal,
 }: CardRendererProps) {
   const { card, vocab } = item;
-  const [typed, setTyped] = useState('');
-  const [grade, setGrade] = useState<SpellingGradeResult | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    // Auto-focus spelling input on desktop (avoid hijacking iOS touch keyboard)
+    // Auto-focus typing input on desktop (avoid hijacking mobile touch keyboard)
     if (
-      card.card_type === 'dictation' &&
+      (card.card_type === 'dictation' || card.card_type === 'cloze') &&
+      !revealed &&
       typeof window !== 'undefined' &&
       window.matchMedia?.('(pointer: fine)').matches
     ) {
@@ -37,7 +45,29 @@ export function ReviewCardRenderer({
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [card.id, card.card_type]);
+  }, [card.id, card.card_type, revealed]);
+
+  const clozeParts = useMemo(
+    () =>
+      card.card_type === 'cloze'
+        ? renderClozeSentence(vocab.context_sentence, vocab.cloze_surface_form, vocab.term)
+        : null,
+    [card.card_type, vocab.context_sentence, vocab.cloze_surface_form, vocab.term],
+  );
+
+  const clozeGrade = useMemo(() => {
+    if (card.card_type !== 'cloze' || !revealed || !clozeParts) return null;
+    const trimmed = typedAnswer.trim();
+    if (!trimmed) return null;
+    return gradeSpelling(trimmed, clozeParts.blank, vocab.accepted_answers);
+  }, [card.card_type, revealed, clozeParts, typedAnswer, vocab.accepted_answers]);
+
+  const dictationGrade = useMemo(() => {
+    if (card.card_type !== 'dictation' || !revealed) return null;
+    const trimmed = typedAnswer.trim();
+    if (!trimmed) return null;
+    return gradeSpelling(trimmed, vocab.term, vocab.accepted_answers);
+  }, [card.card_type, revealed, typedAnswer, vocab.term, vocab.accepted_answers]);
 
   // 1. CLASSIC RECOGNITION CARD
   if (card.card_type === 'classic') {
@@ -61,40 +91,85 @@ export function ReviewCardRenderer({
     );
   }
 
-  // 2. CONTEXT CLOZE CARD
+  // 2. CONTEXT CLOZE CARD (inline typing with optional flip)
   if (card.card_type === 'cloze') {
-    const parts = renderClozeSentence(vocab.context_sentence, vocab.cloze_surface_form, vocab.term);
+    const placeholder = clozeParts
+      ? `${clozeParts.blank[0] ?? ''}${'_'.repeat(Math.max(4, clozeParts.blank.length - 1))}`
+      : '';
+    const blankWidthCh = Math.min(32, Math.max(placeholder.length, typedAnswer.length) + 2);
+
+    const handleClozeSubmit = (e: React.FormEvent) => {
+      e.preventDefault();
+      if (revealed) return;
+      onReveal(typedAnswer);
+    };
+
+    const handleClozeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.code === 'Space' && typedAnswer.length === 0) {
+        e.preventDefault();
+        onReveal('');
+      }
+    };
+
     return (
       <div className="text-center">
         <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
           Fill in the Blank
         </span>
-        <div className="mt-6 px-2">
+        <form onSubmit={handleClozeSubmit} className="mt-6 px-2">
           <p className="font-serif text-xl leading-relaxed text-ink sm:text-2xl dark:text-slate-100">
-            {parts ? (
+            {clozeParts ? (
               <>
-                {parts.before}
-                <span
-                  className={`mx-1 inline-block rounded-lg px-2.5 py-0.5 font-sans font-semibold transition ${
-                    revealed
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-                      : 'border-b-2 border-oxford bg-indigo-100/80 text-oxford dark:bg-indigo-950 dark:text-indigo-300'
-                  }`}
-                >
-                  {revealed
-                    ? parts.blank
-                    : `${parts.blank[0] ?? ''}${'_'.repeat(Math.max(4, parts.blank.length - 1))}`}
-                </span>
-                {parts.after}
+                {clozeParts.before}
+                {revealed ? (
+                  <span className="mx-1 inline-block rounded-lg bg-emerald-100 px-2.5 py-0.5 font-sans font-semibold text-emerald-800 transition dark:bg-emerald-900/60 dark:text-emerald-200">
+                    {clozeParts.blank}
+                  </span>
+                ) : (
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    maxLength={200}
+                    value={typedAnswer}
+                    onChange={(e) => onTypedAnswerChange(e.target.value)}
+                    onKeyDown={handleClozeKeyDown}
+                    placeholder={placeholder}
+                    aria-label="Fill in the blank"
+                    enterKeyHint="done"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    style={{ width: `${blankWidthCh}ch` }}
+                    className="mx-1 inline-block max-w-full rounded-lg border-b-2 border-oxford bg-indigo-100/80 px-2.5 py-0.5 text-center font-mono text-lg font-semibold text-ink placeholder:text-oxford/65 focus:ring-2 focus:ring-oxford focus:outline-none sm:text-xl dark:border-indigo-400 dark:bg-indigo-950 dark:text-white dark:placeholder:text-indigo-300/65"
+                  />
+                )}
+                {clozeParts.after}
               </>
             ) : (
               vocab.context_sentence
             )}
           </p>
-        </div>
+          {!revealed && clozeParts && (
+            <button type="submit" tabIndex={-1} className="sr-only">
+              Check Answer
+            </button>
+          )}
+        </form>
+
+        {!revealed && clozeParts && (
+          <p className="mt-3 text-xs text-stone-muted dark:text-slate-400">
+            Type in the blank and press Enter — or reveal to skip.
+          </p>
+        )}
 
         {revealed && (
           <>
+            {clozeGrade && (
+              <div className="mt-5">
+                <SpellingGradeBanner grade={clozeGrade} exactLabel="Exact Match ✓" />
+              </div>
+            )}
             <AudioButtons
               term={vocab.term}
               audioUkRef={vocab.audio_uk_ref}
@@ -114,9 +189,7 @@ export function ReviewCardRenderer({
 
   const handleCheckSpelling = (e: React.FormEvent) => {
     e.preventDefault();
-    const result = gradeSpelling(typed, vocab.term, vocab.accepted_answers);
-    setGrade(result);
-    onReveal(typed);
+    onReveal(typedAnswer);
   };
 
   return (
@@ -167,8 +240,8 @@ export function ReviewCardRenderer({
           ref={inputRef}
           type="text"
           maxLength={200}
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          value={typedAnswer}
+          onChange={(e) => onTypedAnswerChange(e.target.value)}
           disabled={revealed}
           placeholder="Type exact spelling..."
           autoComplete="off"
@@ -189,40 +262,8 @@ export function ReviewCardRenderer({
 
       {revealed && (
         <div className="mt-5">
-          {grade ? (
-            <div
-              className={`inline-flex flex-col items-center rounded-xl border px-4 py-3 ${
-                grade.passed
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                  : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
-              }`}
-            >
-              <div className="text-xs font-semibold tracking-wider uppercase">
-                {grade.passed
-                  ? grade.status === 'uk_us_match'
-                    ? 'Accepted (UK/US Variant ✓)'
-                    : 'Exact Spelling ✓'
-                  : `Spelling Error (${grade.distance} char${grade.distance === 1 ? '' : 's'} off)`}
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center justify-center font-mono text-xl tracking-wide">
-                {grade.diffs.map((seg, idx) => (
-                  <span
-                    key={idx}
-                    className={
-                      seg.type === 'same'
-                        ? 'text-emerald-700 dark:text-emerald-300'
-                        : seg.type === 'missing'
-                          ? 'rounded bg-amber-200/80 px-0.5 text-amber-950 underline decoration-2 dark:bg-amber-800/70 dark:text-amber-100'
-                          : seg.type === 'wrong'
-                            ? 'rounded bg-rose-200 px-0.5 font-bold text-rose-900 dark:bg-rose-900/80 dark:text-rose-100'
-                            : 'px-0.5 text-rose-500 line-through opacity-75'
-                    }
-                  >
-                    {seg.value}
-                  </span>
-                ))}
-              </div>
-            </div>
+          {dictationGrade ? (
+            <SpellingGradeBanner grade={dictationGrade} />
           ) : (
             <div className="inline-flex flex-col items-center rounded-xl border border-indigo-200 bg-indigo-50/80 px-5 py-3 dark:border-indigo-900 dark:bg-indigo-950/40">
               <div className="text-[11px] font-semibold tracking-wider text-oxford uppercase dark:text-indigo-300">

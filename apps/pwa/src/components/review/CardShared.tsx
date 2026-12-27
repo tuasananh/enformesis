@@ -1,11 +1,57 @@
 import { ExternalLink, Volume2 } from 'lucide-react';
-import type { StudyCard, VocabEntry } from '@enformesis/shared';
+import type { SpellingGradeResult, StudyCard, VocabEntry } from '@enformesis/shared';
 import { playPronunciation } from '../../lib/audio';
 import { SafeExternalLink } from '../SafeExternalLink';
 
 export interface HydratedReviewCard {
   card: StudyCard;
   vocab: VocabEntry;
+}
+
+export function SpellingGradeBanner({
+  grade,
+  exactLabel = 'Exact Spelling ✓',
+}: {
+  grade: SpellingGradeResult;
+  exactLabel?: string;
+}) {
+  const statusLabel = grade.passed
+    ? grade.status === 'uk_us_match'
+      ? 'Accepted (UK/US Variant ✓)'
+      : grade.status === 'accepted_variant'
+        ? 'Accepted Variant ✓'
+        : exactLabel
+    : `Spelling Error (${grade.distance} char${grade.distance === 1 ? '' : 's'} off)`;
+
+  return (
+    <div
+      className={`inline-flex flex-col items-center rounded-xl border px-4 py-3 ${
+        grade.passed
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+          : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+      }`}
+    >
+      <div className="text-xs font-semibold tracking-wider uppercase">{statusLabel}</div>
+      <div className="mt-1.5 flex flex-wrap items-center justify-center font-mono text-xl tracking-wide">
+        {grade.diffs.map((seg, idx) => (
+          <span
+            key={idx}
+            className={
+              seg.type === 'same'
+                ? 'text-emerald-700 dark:text-emerald-300'
+                : seg.type === 'missing'
+                  ? 'rounded bg-amber-200/80 px-0.5 text-amber-950 underline decoration-2 dark:bg-amber-800/70 dark:text-amber-100'
+                  : seg.type === 'wrong'
+                    ? 'rounded bg-rose-200 px-0.5 font-bold text-rose-900 dark:bg-rose-900/80 dark:text-rose-100'
+                    : 'px-0.5 text-rose-500 line-through opacity-75'
+            }
+          >
+            {seg.value}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function AudioButtons({

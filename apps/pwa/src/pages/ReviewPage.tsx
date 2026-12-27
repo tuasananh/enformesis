@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, Eye, Languages, PauseCircle, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Eye,
+  Languages,
+  PauseCircle,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
 import {
   DEFAULT_FSRS_PARAMS,
   previewNextIntervals,
@@ -65,8 +73,8 @@ export function ReviewPage() {
   const [revealState, setRevealState] = useState<{
     cardId: string | null;
     revealed: boolean;
-    typedAnswer: string | null;
-  }>({ cardId: null, revealed: false, typedAnswer: null });
+    typedAnswer: string;
+  }>({ cardId: null, revealed: false, typedAnswer: '' });
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [lastUndo, setLastUndo] = useState<{ card: StudyCard; log: ReviewLog } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -116,10 +124,12 @@ export function ReviewPage() {
 
   const activeItem = dueState?.items[0];
   const activeCardId = activeItem?.card.id ?? null;
-  const revealed =
-    activeCardId !== null && revealState.cardId === activeCardId && revealState.revealed;
-  const typedAnswer =
-    activeCardId !== null && revealState.cardId === activeCardId ? revealState.typedAnswer : null;
+  const isCurrentCardState = activeCardId !== null && revealState.cardId === activeCardId;
+  const revealed = isCurrentCardState && revealState.revealed;
+  const typedDraft = isCurrentCardState ? revealState.typedAnswer : '';
+  const typedAnswer = typedDraft.trim().length > 0 ? typedDraft.trim() : null;
+  const isCheckingClozeDraft =
+    activeItem?.card.card_type === 'cloze' && typedDraft.trim().length > 0;
 
   const syncMeta = useLiveQuery(() => readSyncMeta(userId), [userId]);
 
@@ -163,6 +173,7 @@ export function ReviewPage() {
     try {
       await undoReviewOffline(lastUndo.card, lastUndo.log);
       setLastUndo(null);
+      setRevealState({ cardId: null, revealed: false, typedAnswer: '' });
       setSessionReviewed((c) => Math.max(0, c - 1));
       showToast('Last review undone.');
       scheduleDebouncedSync(userId);
@@ -205,7 +216,7 @@ export function ReviewPage() {
 
       if (e.code === 'Space' && !revealed && activeItem.card.card_type !== 'dictation') {
         e.preventDefault();
-        setRevealState({ cardId: activeItem.card.id, revealed: true, typedAnswer });
+        setRevealState({ cardId: activeItem.card.id, revealed: true, typedAnswer: typedDraft });
       } else if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey && activeItem.vocab) {
         e.preventDefault();
         void playPronunciation({
@@ -224,7 +235,7 @@ export function ReviewPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeItem, revealed, typedAnswer, handleRate, handleUndo, defaultAccent]);
+  }, [activeItem, revealed, typedDraft, handleRate, handleUndo, defaultAccent]);
 
   const handleUnsuspendAll = async () => {
     const suspended = await db.cards
@@ -318,13 +329,21 @@ export function ReviewPage() {
             key={activeItem.card.id}
             item={activeItem}
             revealed={revealed}
+            typedAnswer={typedDraft}
             showVietnamese={showVietnamese}
             defaultAccent={defaultAccent}
+            onTypedAnswerChange={(value) => {
+              setRevealState({
+                cardId: activeItem.card.id,
+                revealed: false,
+                typedAnswer: value,
+              });
+            }}
             onReveal={(typed) => {
               setRevealState({
                 cardId: activeItem.card.id,
                 revealed: true,
-                typedAnswer: typed !== undefined ? typed : typedAnswer,
+                typedAnswer: typed !== undefined ? typed : typedDraft,
               });
             }}
           />
@@ -335,13 +354,27 @@ export function ReviewPage() {
               <button
                 type="button"
                 onClick={() =>
-                  setRevealState({ cardId: activeItem.card.id, revealed: true, typedAnswer })
+                  setRevealState({
+                    cardId: activeItem.card.id,
+                    revealed: true,
+                    typedAnswer: typedDraft,
+                  })
                 }
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-oxford py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800 active:scale-[0.99]"
               >
-                <Eye className="h-4 w-4" />
-                Show Answer
-                <span className="hidden text-xs font-normal opacity-70 sm:inline">(Space)</span>
+                {isCheckingClozeDraft ? (
+                  <>
+                    <Check className="h-4 w-4" />
+                    Check Answer
+                    <span className="hidden text-xs font-normal opacity-70 sm:inline">(Enter)</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-4 w-4" />
+                    Show Answer
+                    <span className="hidden text-xs font-normal opacity-70 sm:inline">(Space)</span>
+                  </>
+                )}
               </button>
             ) : (
               <div className="grid grid-cols-4 gap-2 sm:gap-3">
