@@ -30,6 +30,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     const u = createSqliteD1([
       resolve(API_ROOT, 'migrations/user/0001_init.sql'),
       resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
+      resolve(API_ROOT, 'migrations/user/0003_drop_mistakes_and_paraphrases.sql'),
     ]);
     const d = createSqliteD1([
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
@@ -96,7 +97,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     }
   });
 
-  it('resolves inflected IELTS words from seeded DICT_DB without external calls', async () => {
+  it('resolves inflected words from seeded DICT_DB without external calls', async () => {
     const res = await app.request('/api/lookup?term=mitigated&offline_only=1', {}, env);
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
@@ -187,7 +188,6 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     const entry: VocabEntry = {
       id: uuidv7(now),
       user_id: userId,
-      source_mistake_id: null,
       term: 'detrimental',
       normalized_key: 'detrimental',
       lemma: 'detrimental',
@@ -203,10 +203,10 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
       accepted_answers: [],
       context_sentence: 'Pollution has a detrimental effect on health.',
       cloze_surface_form: 'detrimental',
-      source_site: 'study4',
-      source_title: 'Cam 18 Test 1',
-      source_canonical_id: 'study4:test:1801',
-      source_url: 'https://study4.com/tests/1801/',
+      source_site: 'example.com',
+      source_title: 'Health & Environment Reading',
+      source_canonical_id: 'example.com/health',
+      source_url: 'https://example.com/health',
       media_timestamp_sec: null,
       collocations: ['detrimental effect'],
       tags: ['reading'],
@@ -375,7 +375,6 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     const serverEntry: VocabEntry = {
       id: uuidv7(now),
       user_id: userId,
-      source_mistake_id: null,
       term: 'ubiquitous',
       normalized_key: 'ubiquitous',
       lemma: 'ubiquitous',
@@ -418,7 +417,7 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
     );
 
     // Guest has the same word under a different UUID
-    const guestEntry: VocabEntry = { ...serverEntry, id: uuidv7(now + 100), tags: ['ielts'] };
+    const guestEntry: VocabEntry = { ...serverEntry, id: uuidv7(now + 100), tags: ['vocab'] };
     const guestCards = generateCardsForVocab(guestEntry, now + 100);
 
     const migRes = await app.request(

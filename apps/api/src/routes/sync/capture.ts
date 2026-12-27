@@ -3,7 +3,7 @@ import { CaptureRequestSchema } from '@enformesis/shared';
 import { getRequiredAuth, requireAuth } from '../../lib/authMiddleware.js';
 import type { AppEnv } from '../../lib/env.js';
 import { upsertCard } from './cardMutations.js';
-import { upsertMistake, upsertParaphrasePair, upsertVocabEntry } from './entityUpserts.js';
+import { upsertVocabEntry } from './entityUpserts.js';
 import { allocateSyncSeq } from './rowMappers.js';
 
 export const captureRoutes = new Hono<AppEnv>();
@@ -63,59 +63,18 @@ captureRoutes.post('/', requireAuth, async (c) => {
       .run();
   };
 
-  if (data.kind === 'vocab') {
-    const { canonicalId } = await upsertVocabEntry(
-      c.env.USER_DB,
-      auth.userId,
-      data.entry,
-      seq,
-      serverTime,
-      idRemap,
-    );
-    for (const card of data.cards) {
-      await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
-    }
-    const resp = { ok: true, kind: 'vocab', id: canonicalId, headSeq: seq, idRemap };
-    await storeIdem(resp);
-    return c.json(resp, 201);
-  }
-
-  if (data.kind === 'paraphrase') {
-    const { canonicalId } = await upsertParaphrasePair(
-      c.env.USER_DB,
-      auth.userId,
-      data.pair,
-      seq,
-      serverTime,
-      idRemap,
-    );
-    for (const card of data.cards) {
-      await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
-    }
-    const resp = { ok: true, kind: 'paraphrase', id: canonicalId, headSeq: seq, idRemap };
-    await storeIdem(resp);
-    return c.json(resp, 201);
-  }
-
-  await upsertMistake(c.env.USER_DB, auth.userId, data.mistake, seq, serverTime);
-  if (data.vocab_entry) {
-    await upsertVocabEntry(c.env.USER_DB, auth.userId, data.vocab_entry, seq, serverTime, idRemap);
-  }
-  if (data.paraphrase_pair) {
-    await upsertParaphrasePair(
-      c.env.USER_DB,
-      auth.userId,
-      data.paraphrase_pair,
-      seq,
-      serverTime,
-      idRemap,
-    );
-  }
+  const { canonicalId } = await upsertVocabEntry(
+    c.env.USER_DB,
+    auth.userId,
+    data.entry,
+    seq,
+    serverTime,
+    idRemap,
+  );
   for (const card of data.cards) {
     await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap, true);
   }
-
-  const resp = { ok: true, kind: 'mistake', id: data.mistake.id, headSeq: seq, idRemap };
+  const resp = { ok: true, kind: 'vocab', id: canonicalId, headSeq: seq, idRemap };
   await storeIdem(resp);
   return c.json(resp, 201);
 });

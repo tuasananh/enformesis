@@ -23,7 +23,6 @@ function makeVocab(userId: string, term: string, now: number, context = ''): Voc
   return {
     id: uuidv7(now),
     user_id: userId,
-    source_mistake_id: null,
     term,
     normalized_key: term.toLowerCase(),
     lemma: term.toLowerCase(),
@@ -39,8 +38,8 @@ function makeVocab(userId: string, term: string, now: number, context = ''): Voc
     accepted_answers: [],
     context_sentence: context,
     cloze_surface_form: null,
-    source_site: 'study4',
-    source_title: 'Cam 18',
+    source_site: 'example.com',
+    source_title: 'Practice Article',
     source_canonical_id: '',
     source_url: null,
     media_timestamp_sec: null,
@@ -66,6 +65,7 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
     const u = createSqliteD1([
       resolve(API_ROOT, 'migrations/user/0001_init.sql'),
       resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
+      resolve(API_ROOT, 'migrations/user/0003_drop_mistakes_and_paraphrases.sql'),
     ]);
     const d = createSqliteD1([
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
@@ -264,9 +264,7 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
       id: uuidv7(now + 100),
       user_id: userId,
       entry_id: uuidv7(now + 99),
-      paraphrase_id: null,
       card_type: 'classic',
-      card_variant: 'default',
       fsrs_state: 0,
       fsrs_stability: 0,
       fsrs_difficulty: 0,

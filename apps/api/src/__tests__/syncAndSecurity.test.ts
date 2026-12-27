@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -20,7 +21,6 @@ function makeVocab(userId: string, term: string, now: number): VocabEntry {
   return {
     id: uuidv7(now),
     user_id: userId,
-    source_mistake_id: null,
     term,
     normalized_key: term.toLowerCase(),
     lemma: term.toLowerCase(),
@@ -34,10 +34,10 @@ function makeVocab(userId: string, term: string, now: number): VocabEntry {
     en_meaning: `meaning of ${term}`,
     vi_meaning: `nghĩa của ${term}`,
     accepted_answers: [],
-    context_sentence: `The word ${term} appeared in an IELTS reading passage.`,
+    context_sentence: `The word ${term} appeared in an article.`,
     cloze_surface_form: term,
-    source_site: 'study4',
-    source_title: 'Cambridge 18',
+    source_site: 'example.com',
+    source_title: 'Reading Practice',
     source_canonical_id: '',
     source_url: null,
     media_timestamp_sec: null,
@@ -62,6 +62,7 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
     const u = createSqliteD1([
       resolve(API_ROOT, 'migrations/user/0001_init.sql'),
       resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
+      resolve(API_ROOT, 'migrations/user/0003_drop_mistakes_and_paraphrases.sql'),
     ]);
     const d = createSqliteD1([
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
@@ -170,9 +171,7 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
 
   it('keeps paginated keyset and session family queries index-backed with zero SCAN or TEMP B-TREE', () => {
     const queries = [
-      `EXPLAIN QUERY PLAN SELECT * FROM mistakes WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
       `EXPLAIN QUERY PLAN SELECT * FROM vocab_entries WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
-      `EXPLAIN QUERY PLAN SELECT * FROM paraphrase_pairs WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
       `EXPLAIN QUERY PLAN SELECT * FROM cards WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
       `EXPLAIN QUERY PLAN SELECT * FROM review_logs WHERE user_id = 'u1' AND sync_seq <= 10 AND (sync_seq, id) > (1, 'abc') ORDER BY sync_seq ASC, id ASC LIMIT 501`,
       `EXPLAIN QUERY PLAN UPDATE sessions SET revoked_at = 1 WHERE token_family_id = 'fam-1' AND revoked_at = 0`,
@@ -183,6 +182,100 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
       expect(text).not.toMatch(/\bSCAN\b/);
       expect(text).not.toMatch(/TEMP B-TREE/);
     }
+  });
+
+  it('migrates 0003 cleanly inside a transaction with foreign_keys ON, preserving vocab/cards/logs and dropping mistakes/paraphrases', () => {
+    const legacy = createSqliteD1([
+      resolve(API_ROOT, 'migrations/user/0001_init.sql'),
+      resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
+    ]);
+    const now = Date.now();
+    const uid = uuidv7(now);
+    const mistakeId = uuidv7(now + 1);
+    const vocabId = uuidv7(now + 2);
+    const paraId = uuidv7(now + 3);
+    const vocabCardId = uuidv7(now + 4);
+    const paraCardId = uuidv7(now + 5);
+    const vocabLogId = uuidv7(now + 6);
+    const paraLogId = uuidv7(now + 7);
+
+    legacy.raw
+      .prepare(
+        `INSERT INTO users (id, google_sub, email, email_verified, display_name, fsrs_params_json, preferences_json, created_at)
+         VALUES (?, ?, ?, 1, 'Migrator', ?, '{}', ?)`,
+      )
+      .run(uid, `sub-${uid}`, 'm@example.com', JSON.stringify(DEFAULT_FSRS_PARAMS), now);
+    legacy.raw
+      .prepare(
+        `INSERT INTO mistakes (id, user_id, skill, question_type, prompt_snippet, correct_answer, client_updated_at, sync_seq)
+         VALUES (?, ?, 'reading', 'tfng', 'Snippet', 'TRUE', ?, 1)`,
+      )
+      .run(mistakeId, uid, now);
+    legacy.raw
+      .prepare(
+        `INSERT INTO vocab_entries (id, user_id, source_mistake_id, term, normalized_key, client_updated_at, sync_seq)
+         VALUES (?, ?, ?, 'mitigate', 'mitigate', ?, 1)`,
+      )
+      .run(vocabId, uid, mistakeId, now);
+    legacy.raw
+      .prepare(
+        `INSERT INTO paraphrase_pairs (id, user_id, source_mistake_id, passage_phrase, question_phrase, pair_hash, client_updated_at, sync_seq)
+         VALUES (?, ?, ?, 'detrimental', 'harmful', 'hash1', ?, 1)`,
+      )
+      .run(paraId, uid, mistakeId, now);
+    legacy.raw
+      .prepare(
+        `INSERT INTO cards (id, user_id, entry_id, card_type, card_variant, fsrs_due_at, flags_updated_at, client_updated_at, sync_seq)
+         VALUES (?, ?, ?, 'classic', 'default', ?, ?, ?, 1)`,
+      )
+      .run(vocabCardId, uid, vocabId, now, now, now);
+    legacy.raw
+      .prepare(
+        `INSERT INTO cards (id, user_id, paraphrase_id, card_type, card_variant, fsrs_due_at, flags_updated_at, client_updated_at, sync_seq)
+         VALUES (?, ?, ?, 'paraphrase', 'passage_to_question', ?, ?, ?, 1)`,
+      )
+      .run(paraCardId, uid, paraId, now, now, now);
+    legacy.raw
+      .prepare(
+        `INSERT INTO review_logs (id, user_id, card_id, rating, reviewed_at, prev_state, prev_due_at, prev_stability, prev_difficulty, prev_elapsed_days, prev_scheduled_days, post_due_at, post_scheduled_days, study_day, sync_seq)
+         VALUES (?, ?, ?, 3, ?, 0, ?, 0, 0, 0, 0, ?, 1, '2026-12-27', 1)`,
+      )
+      .run(vocabLogId, uid, vocabCardId, now, now, now + 86_400_000);
+    legacy.raw
+      .prepare(
+        `INSERT INTO review_logs (id, user_id, card_id, rating, reviewed_at, prev_state, prev_due_at, prev_stability, prev_difficulty, prev_elapsed_days, prev_scheduled_days, post_due_at, post_scheduled_days, study_day, sync_seq)
+         VALUES (?, ?, ?, 3, ?, 0, ?, 0, 0, 0, 0, ?, 1, '2026-12-27', 1)`,
+      )
+      .run(paraLogId, uid, paraCardId, now, now, now + 86_400_000);
+
+    const mig0003 = readFileSync(
+      resolve(API_ROOT, 'migrations/user/0003_drop_mistakes_and_paraphrases.sql'),
+      'utf8',
+    );
+    legacy.raw.exec('BEGIN;');
+    legacy.raw.exec(mig0003);
+    legacy.raw.exec('COMMIT;');
+
+    const fkErrors = legacy.raw.prepare('PRAGMA foreign_key_check;').all();
+    expect(fkErrors).toEqual([]);
+
+    const tables = (
+      legacy.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+        name: string;
+      }>
+    ).map((t) => t.name);
+    expect(tables).not.toContain('mistakes');
+    expect(tables).not.toContain('paraphrase_pairs');
+
+    expect(
+      (legacy.raw.prepare('SELECT COUNT(*) as c FROM vocab_entries').get() as { c: number }).c,
+    ).toBe(1);
+    expect((legacy.raw.prepare('SELECT COUNT(*) as c FROM cards').get() as { c: number }).c).toBe(
+      1,
+    );
+    expect(
+      (legacy.raw.prepare('SELECT COUNT(*) as c FROM review_logs').get() as { c: number }).c,
+    ).toBe(1);
   });
 
   it('fails closed when JWT_SECRET is missing or short outside local development', () => {

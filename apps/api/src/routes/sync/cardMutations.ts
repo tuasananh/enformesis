@@ -22,49 +22,30 @@ export async function upsertCard(
 }> {
   const clampedTs = clampClientTs(c.client_updated_at, serverNow);
   const clampedFlagsTs = clampClientTs(c.flags_updated_at, serverNow);
-  const entryId = c.entry_id ? (idRemap[c.entry_id] ?? c.entry_id) : null;
-  const paraphraseId = c.paraphrase_id ? (idRemap[c.paraphrase_id] ?? c.paraphrase_id) : null;
+  const entryId = idRemap[c.entry_id] ?? c.entry_id;
 
   // Check parent existence and soft-delete status (prevents zombie cards & FK 500 poison pills)
-  let parentExists = false;
-  let parentDeletedAt = 0;
-  if (entryId) {
-    const pRow = await db
-      .prepare('SELECT deleted_at FROM vocab_entries WHERE user_id = ? AND id = ?')
-      .bind(userId, entryId)
-      .first<{ deleted_at: number }>();
-    parentExists = Boolean(pRow);
-    parentDeletedAt = pRow?.deleted_at ?? 0;
-  } else if (paraphraseId) {
-    const pRow = await db
-      .prepare('SELECT deleted_at FROM paraphrase_pairs WHERE user_id = ? AND id = ?')
-      .bind(userId, paraphraseId)
-      .first<{ deleted_at: number }>();
-    parentExists = Boolean(pRow);
-    parentDeletedAt = pRow?.deleted_at ?? 0;
-  }
+  const pRow = await db
+    .prepare('SELECT deleted_at FROM vocab_entries WHERE user_id = ? AND id = ?')
+    .bind(userId, entryId)
+    .first<{ deleted_at: number }>();
+  const parentExists = Boolean(pRow);
+  const parentDeletedAt = pRow?.deleted_at ?? 0;
 
   const existingById = await db
     .prepare('SELECT * FROM cards WHERE user_id = ? AND id = ?')
     .bind(userId, c.id)
     .first<Record<string, unknown>>();
 
-  // Also check semantic uniqueness on (parent, card_type, card_variant) when active
+  // Also check semantic uniqueness on (entry_id, card_type) when active
   let existingRow: StudyCard | null = existingById ? rowToCard(existingById) : null;
   if (!existingRow && c.deleted_at === 0) {
-    const semRow = entryId
-      ? await db
-          .prepare(
-            `SELECT * FROM cards WHERE user_id = ? AND entry_id = ? AND card_type = ? AND card_variant = ? AND deleted_at = 0`,
-          )
-          .bind(userId, entryId, c.card_type, c.card_variant)
-          .first<Record<string, unknown>>()
-      : await db
-          .prepare(
-            `SELECT * FROM cards WHERE user_id = ? AND paraphrase_id = ? AND card_type = ? AND card_variant = ? AND deleted_at = 0`,
-          )
-          .bind(userId, paraphraseId, c.card_type, c.card_variant)
-          .first<Record<string, unknown>>();
+    const semRow = await db
+      .prepare(
+        `SELECT * FROM cards WHERE user_id = ? AND entry_id = ? AND card_type = ? AND deleted_at = 0`,
+      )
+      .bind(userId, entryId, c.card_type)
+      .first<Record<string, unknown>>();
     if (semRow) {
       existingRow = rowToCard(semRow);
       idRemap[c.id] = existingRow.id;
@@ -162,19 +143,17 @@ export async function upsertCard(
   await db
     .prepare(
       `INSERT INTO cards (
-        id, user_id, entry_id, paraphrase_id, card_type, card_variant,
+        id, user_id, entry_id, card_type,
         fsrs_state, fsrs_stability, fsrs_difficulty, fsrs_elapsed_days, fsrs_scheduled_days,
         fsrs_learning_steps, fsrs_reps, fsrs_lapses, fsrs_due_at, fsrs_last_review_at,
         last_review_log_id, suspended, flags_updated_at, deleted_at, client_updated_at, sync_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       c.id,
       userId,
       entryId,
-      paraphraseId,
       c.card_type,
-      c.card_variant,
       c.fsrs_state,
       c.fsrs_stability,
       c.fsrs_difficulty,

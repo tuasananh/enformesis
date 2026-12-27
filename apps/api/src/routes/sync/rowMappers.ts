@@ -1,8 +1,6 @@
 import {
   DEFAULT_FSRS_PARAMS,
   type FsrsParams,
-  type MistakeEntry,
-  type ParaphrasePair,
   type ReviewLog,
   type StudyCard,
   type VocabEntry,
@@ -28,38 +26,10 @@ function toStr(value: unknown, fallback = ''): string {
   return fallback;
 }
 
-export function rowToMistake(r: Record<string, unknown>): MistakeEntry {
-  return {
-    id: toStr(r.id),
-    user_id: toStr(r.user_id),
-    skill: r.skill as MistakeEntry['skill'],
-    question_type: r.question_type as MistakeEntry['question_type'],
-    raw_question_type: (r.raw_question_type as string | null) ?? null,
-    question_ref: (r.question_ref as string | null) ?? null,
-    prompt_snippet: toStr(r.prompt_snippet),
-    user_answer: (r.user_answer as string | null) ?? null,
-    correct_answer: toStr(r.correct_answer),
-    accepted_answers: parseJsonArray<string>(r.accepted_answers_json),
-    trap_note: (r.trap_note as string | null) ?? null,
-    audio_ref: (r.audio_ref as string | null) ?? null,
-    media_timestamp_sec: r.media_timestamp_sec === null ? null : Number(r.media_timestamp_sec),
-    source_site: toStr(r.source_site),
-    source_title: toStr(r.source_title),
-    source_canonical_id: toStr(r.source_canonical_id),
-    source_url: (r.source_url as string | null) ?? null,
-    tags: parseJsonArray<string>(r.tags_json),
-    resolved_at: Number(r.resolved_at ?? 0),
-    deleted_at: Number(r.deleted_at ?? 0),
-    client_updated_at: Number(r.client_updated_at ?? 0),
-    sync_seq: Number(r.sync_seq ?? 0),
-  };
-}
-
 export function rowToVocabEntry(r: Record<string, unknown>): VocabEntry {
   return {
     id: toStr(r.id),
     user_id: toStr(r.user_id),
-    source_mistake_id: (r.source_mistake_id as string | null) ?? null,
     term: toStr(r.term),
     normalized_key: toStr(r.normalized_key),
     lemma: (r.lemma as string | null) ?? null,
@@ -90,39 +60,12 @@ export function rowToVocabEntry(r: Record<string, unknown>): VocabEntry {
   };
 }
 
-export function rowToParaphrasePair(r: Record<string, unknown>): ParaphrasePair {
-  return {
-    id: toStr(r.id),
-    user_id: toStr(r.user_id),
-    source_mistake_id: (r.source_mistake_id as string | null) ?? null,
-    skill: (r.skill as 'listening' | 'reading') ?? 'reading',
-    passage_phrase: toStr(r.passage_phrase),
-    question_phrase: toStr(r.question_phrase),
-    pair_hash: toStr(r.pair_hash),
-    passage_context: toStr(r.passage_context),
-    question_context: toStr(r.question_context),
-    source_site: toStr(r.source_site),
-    source_title: toStr(r.source_title),
-    source_canonical_id: toStr(r.source_canonical_id),
-    source_url: (r.source_url as string | null) ?? null,
-    note: (r.note as string | null) ?? null,
-    tags: parseJsonArray<string>(r.tags_json),
-    source_pack_id: (r.source_pack_id as string | null) ?? null,
-    source_pack_item_id: (r.source_pack_item_id as string | null) ?? null,
-    deleted_at: Number(r.deleted_at ?? 0),
-    client_updated_at: Number(r.client_updated_at ?? 0),
-    sync_seq: Number(r.sync_seq ?? 0),
-  };
-}
-
 export function rowToCard(r: Record<string, unknown>): StudyCard {
   return {
     id: toStr(r.id),
     user_id: toStr(r.user_id),
-    entry_id: (r.entry_id as string | null) ?? null,
-    paraphrase_id: (r.paraphrase_id as string | null) ?? null,
+    entry_id: toStr(r.entry_id),
     card_type: r.card_type as StudyCard['card_type'],
-    card_variant: r.card_variant as StudyCard['card_variant'],
     fsrs_state: Number(r.fsrs_state ?? 0),
     fsrs_stability: Number(r.fsrs_stability ?? 0),
     fsrs_difficulty: Number(r.fsrs_difficulty ?? 0),

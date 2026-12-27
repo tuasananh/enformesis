@@ -190,7 +190,7 @@ async function serveAudio(
     if (dictRes) validated = await readValidatedAudioBytes(dictRes);
   }
 
-  // Tier 2: Guaranteed UK/US TTS MP3 fallback (works for 100% of IELTS words & phrases)
+  // Tier 2: Guaranteed UK/US TTS MP3 fallback (works for 100% of words & phrases)
   if (!validated) {
     const ttsRes = await fetchGoogleTtsAudio(cleanText, accent);
     if (ttsRes) validated = await readValidatedAudioBytes(ttsRes);

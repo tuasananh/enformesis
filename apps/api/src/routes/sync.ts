@@ -12,15 +12,13 @@ import { getRequiredAuth, requireAuth } from '../lib/authMiddleware.js';
 import type { AppEnv } from '../lib/env.js';
 import { captureRoutes } from './sync/capture.js';
 import { applyReviewLog, upsertCard } from './sync/cardMutations.js';
-import { upsertMistake, upsertParaphrasePair, upsertVocabEntry } from './sync/entityUpserts.js';
+import { upsertVocabEntry } from './sync/entityUpserts.js';
 import { decodePullCursor, fetchPullPage } from './sync/pullCursor.js';
 import {
   allocateSyncSeq,
   clampClientTs,
   getUserFsrsParams,
   rowToCard,
-  rowToMistake,
-  rowToParaphrasePair,
   rowToReviewLog,
   rowToVocabEntry,
 } from './sync/rowMappers.js';
@@ -100,9 +98,7 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
       settings: null,
       planTier: user.plan_tier,
       changes: {
-        mistakes: [],
         vocab_entries: [],
-        paraphrase_pairs: [],
         cards: [],
         review_logs: [],
       },
@@ -123,9 +119,7 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
       settings: null,
       planTier: user.plan_tier,
       changes: {
-        mistakes: [],
         vocab_entries: [],
-        paraphrase_pairs: [],
         cards: [],
         review_logs: [],
       },
@@ -158,9 +152,7 @@ syncRoutes.get('/sync/pull', requireAuth, async (c) => {
     settings,
     planTier: user.plan_tier,
     changes: {
-      mistakes: page.rows.mistakes.map(rowToMistake),
       vocab_entries: page.rows.vocab_entries.map(rowToVocabEntry),
-      paraphrase_pairs: page.rows.paraphrase_pairs.map(rowToParaphrasePair),
       cards: page.rows.cards.map(rowToCard),
       review_logs: page.rows.review_logs.map(rowToReviewLog),
     },
@@ -211,7 +203,7 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
       headSeq: u?.sync_seq ?? 0,
       ackedMutationIds: [],
       idRemap: {},
-      conflicts: { vocab_entries: [], paraphrase_pairs: [], mistakes: [], cards: [] },
+      conflicts: { vocab_entries: [], cards: [] },
     };
     return c.json(resp);
   }
@@ -221,11 +213,9 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
 
   const orderWeight: Record<string, number> = {
     settings: 0,
-    mistake: 1,
-    vocab_entry: 2,
-    paraphrase_pair: 2,
-    card: 3,
-    review_log: 4,
+    vocab_entry: 1,
+    card: 2,
+    review_log: 3,
   };
   const ordered = mutations
     .slice()
@@ -237,8 +227,6 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
   const cardConflictsById = new Map<string, SyncPushResponse['conflicts']['cards'][number]>();
   const conflicts: SyncPushResponse['conflicts'] = {
     vocab_entries: [],
-    paraphrase_pairs: [],
-    mistakes: [],
     cards: [],
   };
 
@@ -266,10 +254,6 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
         fsrsParams = m.payload.fsrs_params;
       }
       ackedMutationIds.push(m.mutation_id);
-    } else if (m.entity_type === 'mistake') {
-      const conflict = await upsertMistake(c.env.USER_DB, auth.userId, m.payload, seq, serverTime);
-      if (conflict) conflicts.mistakes.push(conflict);
-      ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'vocab_entry') {
       const res = await upsertVocabEntry(
         c.env.USER_DB,
@@ -280,17 +264,6 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
         idRemap,
       );
       if (res.conflict) conflicts.vocab_entries.push(res.conflict);
-      ackedMutationIds.push(m.mutation_id);
-    } else if (m.entity_type === 'paraphrase_pair') {
-      const res = await upsertParaphrasePair(
-        c.env.USER_DB,
-        auth.userId,
-        m.payload,
-        seq,
-        serverTime,
-        idRemap,
-      );
-      if (res.conflict) conflicts.paraphrase_pairs.push(res.conflict);
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'card') {
       const res = await upsertCard(c.env.USER_DB, auth.userId, m.payload, seq, serverTime, idRemap);
@@ -368,14 +341,8 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
   const idRemap: Record<string, string> = {};
   const prePushCardHeads = new Map<string, string | null>();
 
-  for (const m of parsed.data.mistakes) {
-    await upsertMistake(c.env.USER_DB, auth.userId, m, seq, serverTime);
-  }
   for (const v of parsed.data.vocab_entries) {
     await upsertVocabEntry(c.env.USER_DB, auth.userId, v, seq, serverTime, idRemap);
-  }
-  for (const p of parsed.data.paraphrase_pairs) {
-    await upsertParaphrasePair(c.env.USER_DB, auth.userId, p, seq, serverTime, idRemap);
   }
   for (const card of parsed.data.cards) {
     const res = await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap);
@@ -399,9 +366,7 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
     headSeq: seq,
     idRemap,
     mergedCounts: {
-      mistakes: parsed.data.mistakes.length,
       vocab_entries: parsed.data.vocab_entries.length,
-      paraphrase_pairs: parsed.data.paraphrase_pairs.length,
       cards: parsed.data.cards.length,
       review_logs: parsed.data.review_logs.length,
     },

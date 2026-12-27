@@ -242,7 +242,7 @@ lookupRoutes.get('/', async (c) => {
 });
 
 /**
- * Tier-2 Contextual IELTS Enrichment (authenticated only):
+ * Tier-2 Contextual Vocabulary Enrichment (authenticated only):
  * - Isolates contextual outputs in DICT_DB.context_enrich_cache (never pollutes global word_cache!)
  * - Supports optional X-Gemini-Api-Key BYOK header (never stored, never written to global cache)
  * - Enforces atomic per-user and global daily caps aligned to America/Los_Angeles (day_pt)

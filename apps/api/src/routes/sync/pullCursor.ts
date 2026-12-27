@@ -15,9 +15,7 @@ const PullCursorSchema = z.object({
   v: z.literal(1),
   upperSeq: z.number().int().min(0),
   tables: z.object({
-    mistakes: TableCursorSchema,
     vocab_entries: TableCursorSchema,
-    paraphrase_pairs: TableCursorSchema,
     cards: TableCursorSchema,
     review_logs: TableCursorSchema,
   }),
@@ -26,13 +24,7 @@ const PullCursorSchema = z.object({
 export type PullCursor = z.infer<typeof PullCursorSchema>;
 type PullTableName = keyof PullCursor['tables'];
 
-const PULL_TABLE_NAMES: readonly PullTableName[] = [
-  'mistakes',
-  'vocab_entries',
-  'paraphrase_pairs',
-  'cards',
-  'review_logs',
-];
+const PULL_TABLE_NAMES: readonly PullTableName[] = ['vocab_entries', 'cards', 'review_logs'];
 
 function toBase64Url(input: string): string {
   const bytes = new TextEncoder().encode(input);
@@ -121,9 +113,7 @@ export async function fetchPullPage(
 
   const batchResults = statements.length > 0 ? await db.batch(statements) : [];
   const rawByTable: Record<PullTableName, Record<string, unknown>[]> = {
-    mistakes: [],
     vocab_entries: [],
-    paraphrase_pairs: [],
     cards: [],
     review_logs: [],
   };
