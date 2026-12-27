@@ -28,7 +28,7 @@
     "db:seed:local": "pnpm --filter @enformesis/api db:seed:local",
     "db:migrate:remote": "pnpm --filter @enformesis/api db:migrate:remote",
     "db:seed:remote": "pnpm --filter @enformesis/api db:seed:remote",
-    "deploy": "pnpm --filter @enformesis/pwa build && pnpm --filter @enformesis/api deploy"
+    "deploy": "pnpm --filter @enformesis/shared build && pnpm --filter @enformesis/pwa build && pnpm --filter @enformesis/api run deploy"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
