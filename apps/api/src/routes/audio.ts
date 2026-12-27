@@ -1,9 +1,9 @@
 import { Hono, type Context } from 'hono';
+import { parseAudioRef } from '@enformesis/shared';
 import { isLocalOrigin, type AppEnv } from '../lib/env.js';
 
 export const audioRoutes = new Hono<AppEnv>();
 
-const AUDIO_REF_PATTERN = /^(dict|tts):v1:(en-gb|en-us):(.{1,200})$/i;
 const MAX_AUDIO_BYTES = 512_000;
 const FETCH_TIMEOUT_MS = 4_500;
 const ALLOWED_AUDIO_HOSTS = new Set([
@@ -82,9 +82,17 @@ async function fetchDictionaryAudio(
     if (!dictRes.ok) return null;
 
     const data = (await dictRes.json()) as Array<{
+      word?: string;
       phonetics?: Array<{ audio?: string }>;
     }>;
-    const audios = (data[0]?.phonetics ?? [])
+    const expectedWord = word.trim().toLowerCase();
+    const matchingItems = data.filter(
+      (item) => (item.word ?? '').trim().toLowerCase() === expectedWord,
+    );
+    if (matchingItems.length === 0) return null;
+
+    const audios = matchingItems
+      .flatMap((item) => item.phonetics ?? [])
       .map((p) => p.audio?.trim() || '')
       .filter((u) => isAllowedDictionaryAudioUrl(u));
 
@@ -175,7 +183,7 @@ async function serveAudio(
   const edgeCache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheUrl = new URL(reqUrl);
-  cacheUrl.pathname = `/api/audio/_cache/${accent}/${encodeURIComponent(cleanText.toLowerCase())}`;
+  cacheUrl.pathname = `/api/audio/_cache/v2/${accent}/${encodeURIComponent(cleanText.toLowerCase())}`;
   cacheUrl.search = '';
   const edgeReq = new Request(cacheUrl.toString(), { method: 'GET' });
   if (edgeCache) {
@@ -242,24 +250,10 @@ audioRoutes.get('/tts', async (c) => {
  */
 audioRoutes.get('/:ref', async (c) => {
   const rawRef = c.req.param('ref') || '';
-  const match = rawRef.match(AUDIO_REF_PATTERN);
-  const rawKind = match?.[1];
-  const rawAccent = match?.[2];
-  const rawText = match?.[3];
-  if (!rawKind || !rawAccent || !rawText) {
+  const parsed = parseAudioRef(rawRef);
+  if (!parsed) {
     return c.json({ error: 'invalid_audio_ref' }, 400);
   }
 
-  const kind = rawKind.toLowerCase() as 'dict' | 'tts';
-  const accent = rawAccent.toLowerCase() as 'en-gb' | 'en-us';
-  let text = rawText;
-  if (/%[0-9a-fA-F]{2}/.test(rawText)) {
-    try {
-      text = decodeURIComponent(rawText);
-    } catch {
-      return c.json({ error: 'invalid_audio_ref' }, 400);
-    }
-  }
-
-  return serveAudio(c.req.url, kind, accent, text);
+  return serveAudio(c.req.url, parsed.kind, parsed.accent, parsed.text);
 });

@@ -1,4 +1,4 @@
-import type { EnrichResponse, LookupPosEntry } from '@enformesis/shared';
+import { buildAudioRef, type EnrichResponse, type LookupPosEntry } from '@enformesis/shared';
 
 export interface EnViSense {
   pos: string;
@@ -25,20 +25,31 @@ export function buildMorphologicalCandidates(lower: string): string[] {
     if (lower.endsWith('es') && lower.length > 4) candidates.add(lower.slice(0, -2));
     if (lower.endsWith('s') && !lower.endsWith('ss')) candidates.add(lower.slice(0, -1));
     if (lower.endsWith('ed') && lower.length > 4) {
-      candidates.add(lower.slice(0, -2));
+      const stem = lower.slice(0, -2);
+      candidates.add(stem);
       candidates.add(lower.slice(0, -1));
+      if (
+        stem.length >= 3 &&
+        stem.at(-1) === stem.at(-2) &&
+        /[bcdfghjklmnpqrstvwxz]/.test(stem.at(-1) ?? '')
+      ) {
+        candidates.add(stem.slice(0, -1));
+      }
     }
     if (lower.endsWith('ing') && lower.length > 5) {
-      candidates.add(lower.slice(0, -3));
-      candidates.add(`${lower.slice(0, -3)}e`);
+      const stem = lower.slice(0, -3);
+      candidates.add(stem);
+      candidates.add(`${stem}e`);
+      if (
+        stem.length >= 3 &&
+        stem.at(-1) === stem.at(-2) &&
+        /[bcdfghjklmnpqrstvwxz]/.test(stem.at(-1) ?? '')
+      ) {
+        candidates.add(stem.slice(0, -1));
+      }
     }
   }
-  return Array.from(candidates).slice(0, 6);
-}
-
-export function buildAudioRef(accent: 'en-gb' | 'en-us', word: string): string {
-  const slug = encodeURIComponent(word.trim().toLowerCase());
-  return `dict:v1:${accent}:${slug}`;
+  return Array.from(candidates).slice(0, 8);
 }
 
 export async function fetchFreeDictionary(term: string): Promise<{

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import {
+  buildAudioRef,
   computeContextHash,
   EnrichRequestSchema,
   normalizeTermKey,
@@ -10,7 +11,6 @@ import {
 import { getRequiredAuth, requireAuth } from '../lib/authMiddleware.js';
 import { getDayPt, type AppEnv } from '../lib/env.js';
 import {
-  buildAudioRef,
   buildMorphologicalCandidates,
   callGeminiEnrich,
   fetchFreeDictionary,
@@ -45,7 +45,7 @@ lookupRoutes.get('/', async (c) => {
   const edgeCache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheUrl = new URL(c.req.url);
-  cacheUrl.search = `?v=2&k=${encodeURIComponent(cacheKey)}`;
+  cacheUrl.search = `?v=3&k=${encodeURIComponent(cacheKey)}`;
   const edgeCacheReq = new Request(cacheUrl.toString(), { method: 'GET' });
   if (edgeCache && !skipExternal) {
     const cachedRes = await edgeCache.match(edgeCacheReq);
@@ -99,10 +99,16 @@ lookupRoutes.get('/', async (c) => {
     .bind(lower)
     .first<{ lemma: string }>();
 
-  const candidates = buildMorphologicalCandidates(inflectionRow?.lemma ?? lower);
-  if (inflectionRow?.lemma && !candidates.includes(inflectionRow.lemma)) {
-    candidates.unshift(inflectionRow.lemma);
+  // Always check the exact word first so standalone headwords (e.g. "glasses", "customs")
+  // are never over-lemmatized to a different root.
+  const candidateSet = new Set<string>([lower]);
+  if (inflectionRow?.lemma) {
+    candidateSet.add(inflectionRow.lemma);
   }
+  for (const cand of buildMorphologicalCandidates(lower)) {
+    candidateSet.add(cand);
+  }
+  const candidates = Array.from(candidateSet).slice(0, 8);
 
   // Step 2: Query en_vi_dict via indexed PK IN (...) (never LIKE!)
   const placeholders = candidates.map(() => '?').join(', ');
@@ -119,19 +125,29 @@ lookupRoutes.get('/', async (c) => {
     }>();
 
   const enViByHeadword = new Map(enViRows.results.map((r) => [r.headword, r]));
+  const exactRow = enViByHeadword.get(lower) ?? null;
+  const exactHasSenses = Boolean(
+    exactRow && (JSON.parse(exactRow.senses_json) as EnViSense[]).length > 0,
+  );
   const matchedEnViRows = candidates
     .map((cand) => enViByHeadword.get(cand))
     .filter((row): row is NonNullable<typeof row> => Boolean(row));
 
-  const ipaRow = matchedEnViRows.find((r) => r.ipa?.trim() || r.ipa_us?.trim()) ?? null;
-  const senseRow =
-    matchedEnViRows.find((r) => {
-      const parsed = JSON.parse(r.senses_json) as EnViSense[];
-      return parsed.length > 0;
-    }) ?? null;
+  const ipaRow =
+    (exactHasSenses && (exactRow?.ipa?.trim() || exactRow?.ipa_us?.trim()) ? exactRow : null) ??
+    matchedEnViRows.find((r) => r.ipa?.trim() || r.ipa_us?.trim()) ??
+    null;
+  const senseRow = exactHasSenses
+    ? exactRow
+    : (matchedEnViRows.find((r) => {
+        const parsed = JSON.parse(r.senses_json) as EnViSense[];
+        return parsed.length > 0;
+      }) ?? null);
   const enViResult = senseRow ?? ipaRow ?? matchedEnViRows[0] ?? null;
 
-  const resolvedLemma = inflectionRow?.lemma ?? enViResult?.headword ?? null;
+  const resolvedLemma = exactHasSenses
+    ? lower
+    : (inflectionRow?.lemma ?? enViResult?.headword ?? null);
   const enViSenses: EnViSense[] = senseRow ? (JSON.parse(senseRow.senses_json) as EnViSense[]) : [];
   const dictIpaUk = ipaRow?.ipa?.trim() || '';
   const dictIpaUs = ipaRow?.ipa_us?.trim() || '';
