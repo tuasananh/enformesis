@@ -2,7 +2,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Flame, Layers, Target, TrendingUp } from 'lucide-react';
 import { computeStudyDay } from '@enformesis/shared';
 import { db, readSyncMeta } from '../db/dexie';
-import { formatQuestionType } from '../lib/labels';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 
 export function StatsPage() {
@@ -13,7 +12,7 @@ export function StatsPage() {
     const now = Date.now();
     const ninetyDaysAgo = now - 90 * 86_400_000;
 
-    const [cards, recentLogs, mistakes, meta] = await Promise.all([
+    const [cards, recentLogs, meta] = await Promise.all([
       db.cards
         .where('[user_id+deleted_at+suspended+fsrs_due_at]')
         .between([userId, 0, 0, 0], [userId, 0, 1, Number.MAX_SAFE_INTEGER], true, true)
@@ -23,10 +22,6 @@ export function StatsPage() {
         .where('[user_id+reviewed_at]')
         .between([userId, ninetyDaysAgo], [userId, Number.MAX_SAFE_INTEGER], true, true)
         .filter((l) => l.revoked_at === 0)
-        .toArray(),
-      db.mistakes
-        .where('[user_id+deleted_at+client_updated_at]')
-        .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
         .toArray(),
       readSyncMeta(userId),
     ]);
@@ -68,15 +63,6 @@ export function StatsPage() {
       }
     }
 
-    // Weakest IELTS question types
-    const mistakeCounts = new Map<string, number>();
-    for (const m of mistakes) {
-      mistakeCounts.set(m.question_type, (mistakeCounts.get(m.question_type) ?? 0) + 1);
-    }
-    const topMistakes = Array.from(mistakeCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6);
-
     // Build last 42 study days (6 weeks) heatmap aligned to user timezone + day_start
     const heatmap: Array<{ day: string; count: number }> = [];
     for (let i = 41; i >= 0; i--) {
@@ -94,7 +80,6 @@ export function StatsPage() {
       retention,
       streak,
       heatmap,
-      topMistakes,
     };
   }, [userId]);
 
@@ -195,23 +180,6 @@ export function StatsPage() {
           ))}
         </div>
       </div>
-
-      {/* Weakest IELTS Question Types */}
-      {stats.topMistakes.length > 0 && (
-        <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-sm font-semibold">Common Mistake Types</h2>
-          <div className="space-y-2">
-            {stats.topMistakes.map(([qt, count]) => (
-              <div key={qt} className="flex items-center justify-between text-xs">
-                <span className="text-stone-700 dark:text-slate-300">{formatQuestionType(qt)}</span>
-                <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">
-                  {count} logged
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

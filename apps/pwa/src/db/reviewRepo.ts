@@ -2,15 +2,13 @@ import {
   scheduleCardReview,
   undoCardReview,
   type FsrsParams,
-  type MistakeEntry,
-  type ParaphrasePair,
   type ReviewLog,
   type StudyCard,
   type SyncedUserSettings,
   type UserPreferences,
   type VocabEntry,
 } from '@enformesis/shared';
-import { saveParaphraseOffline, saveVocabOffline } from './contentRepo';
+import { saveVocabOffline } from './contentRepo';
 import { db, enqueueMutation, getOrCreateSyncMeta, type EnformesisDB } from './schema';
 
 export interface UserSettingsPatch {
@@ -152,33 +150,21 @@ export async function migrateGuestLocalRecords(
   database: EnformesisDB = db,
   now: number = Date.now(),
 ): Promise<{
-  mistakes: MistakeEntry[];
   vocab_entries: VocabEntry[];
-  paraphrase_pairs: ParaphrasePair[];
   cards: StudyCard[];
   review_logs: ReviewLog[];
 }> {
   return database.transaction(
     'rw',
     [
-      database.mistakes,
       database.vocab_entries,
-      database.paraphrase_pairs,
       database.cards,
       database.review_logs,
       database.sync_queue,
       database.sync_meta,
     ],
     async () => {
-      const mistakes = await database.mistakes
-        .where('[user_id+deleted_at+client_updated_at]')
-        .between(['guest', 0, 0], ['guest', Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])
-        .toArray();
       const vocab = await database.vocab_entries
-        .where('[user_id+deleted_at+client_updated_at]')
-        .between(['guest', 0, 0], ['guest', Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])
-        .toArray();
-      const pairs = await database.paraphrase_pairs
         .where('[user_id+deleted_at+client_updated_at]')
         .between(['guest', 0, 0], ['guest', Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])
         .toArray();
@@ -191,28 +177,18 @@ export async function migrateGuestLocalRecords(
         .between(['guest', 0], ['guest', Number.MAX_SAFE_INTEGER])
         .toArray();
 
-      const rMistakes = mistakes.map((m) => ({ ...m, user_id: realUserId }));
       const rVocab = vocab.map((v) => ({ ...v, user_id: realUserId }));
-      const rPairs = pairs.map((p) => ({ ...p, user_id: realUserId }));
       const rCards = cards.map((c) => ({ ...c, user_id: realUserId }));
       const rLogs = logs.map((l) => ({ ...l, user_id: realUserId }));
 
-      if (rMistakes.length) await database.mistakes.bulkPut(rMistakes);
       if (rVocab.length) await database.vocab_entries.bulkPut(rVocab);
-      if (rPairs.length) await database.paraphrase_pairs.bulkPut(rPairs);
       if (rCards.length) await database.cards.bulkPut(rCards);
       if (rLogs.length) await database.review_logs.bulkPut(rLogs);
 
       // Enqueue migrated guest rows into sync_queue transactionally so a failed
       // /api/sync/migrate-guest call can never strand local data unsynced.
-      for (const m of rMistakes) {
-        await enqueueMutation(database, realUserId, 'mistake', m.id, m, now);
-      }
       for (const v of rVocab) {
         await enqueueMutation(database, realUserId, 'vocab_entry', v.id, v, now);
-      }
-      for (const p of rPairs) {
-        await enqueueMutation(database, realUserId, 'paraphrase_pair', p.id, p, now);
       }
       for (const c of rCards) {
         await enqueueMutation(database, realUserId, 'card', c.id, c, now);
@@ -259,9 +235,7 @@ export async function migrateGuestLocalRecords(
       }
 
       return {
-        mistakes: rMistakes,
         vocab_entries: rVocab,
-        paraphrase_pairs: rPairs,
         cards: rCards,
         review_logs: rLogs,
       };
@@ -281,18 +255,14 @@ export async function purgeUserLocalData(
   await database.transaction(
     'rw',
     [
-      database.mistakes,
       database.vocab_entries,
-      database.paraphrase_pairs,
       database.cards,
       database.review_logs,
       database.sync_queue,
       database.sync_meta,
     ],
     async () => {
-      await database.mistakes.filter((m) => m.user_id === userId).delete();
       await database.vocab_entries.filter((v) => v.user_id === userId).delete();
-      await database.paraphrase_pairs.filter((p) => p.user_id === userId).delete();
       await database.cards.filter((c) => c.user_id === userId).delete();
       await database.review_logs.filter((l) => l.user_id === userId).delete();
       await database.sync_queue.filter((q) => q.user_id === userId).delete();
@@ -301,10 +271,7 @@ export async function purgeUserLocalData(
   );
 }
 
-export async function seedStarterIeltsDeck(
-  userId: string,
-  database: EnformesisDB = db,
-): Promise<void> {
+export async function seedStarterDeck(userId: string, database: EnformesisDB = db): Promise<void> {
   const now = Date.now();
   await saveVocabOffline(
     userId,
@@ -320,10 +287,10 @@ export async function seedStarterIeltsDeck(
       vi_meaning: 'có hại, gây bất lợi, tổn hại',
       context_sentence:
         'Excessive screen exposure has a detrimental impact on adolescent sleep architecture.',
-      source_site: 'study4',
-      source_title: 'Cambridge 18 Test 1 — Reading Passage 2',
+      source_site: 'sample',
+      source_title: 'Starter Vocabulary Set',
       collocations: ['detrimental effect on', 'detrimental to health'],
-      tags: ['band-7.5', 'reading'],
+      tags: ['reading', 'health'],
     },
     database,
     now - 30,
@@ -343,10 +310,10 @@ export async function seedStarterIeltsDeck(
       vi_meaning: 'giảm nhẹ, làm dịu bớt tác động xấu',
       context_sentence:
         'Restoring coastal mangroves significantly mitigated the damage caused by tropical surges.',
-      source_site: 'study4',
-      source_title: 'Cambridge 17 Test 3 — Reading Passage 3',
+      source_site: 'sample',
+      source_title: 'Starter Vocabulary Set',
       collocations: ['mitigate risks', 'mitigate the impact'],
-      tags: ['environment', 'band-8'],
+      tags: ['environment', 'reading'],
     },
     database,
     now - 20,
@@ -365,31 +332,12 @@ export async function seedStarterIeltsDeck(
       en_meaning: 'a planned route or journey schedule',
       vi_meaning: 'lịch trình, hành trình chuyến đi',
       context_sentence: 'Please confirm your revised travel itinerary with the tour coordinator.',
-      source_site: 'study4',
-      source_title: 'Cambridge 18 Test 2 — Listening Section 1',
+      source_site: 'sample',
+      source_title: 'Starter Vocabulary Set',
       collocations: ['travel itinerary', 'packed itinerary'],
-      tags: ['listening-spelling', 'band-7'],
+      tags: ['travel', 'spelling'],
     },
     database,
     now - 10,
-  );
-
-  await saveParaphraseOffline(
-    userId,
-    {
-      passage_phrase: 'posed a substantial threat to native wildlife',
-      question_phrase: 'endangered indigenous species',
-      skill: 'reading',
-      passage_context:
-        'Unchecked urban expansion posed a substantial threat to native wildlife across the basin.',
-      question_context:
-        'Urban development endangered indigenous species in the region. (TRUE/FALSE/NG)',
-      source_site: 'study4',
-      source_title: 'Cambridge 18 Test 2 — Reading Passage 1',
-      note: 'Classic IELTS T/F/NG paraphrase: "posed a threat to" = "endangered", "native wildlife" = "indigenous species".',
-      tags: ['tfng', 'paraphrase'],
-    },
-    database,
-    now - 5,
   );
 }

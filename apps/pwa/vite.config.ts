@@ -18,9 +18,9 @@ export default defineConfig({
         'icon-maskable-512.png',
       ],
       manifest: {
-        name: 'Enformesis — IELTS Vocabulary & Review',
+        name: 'Enformesis — Smart Vocabulary & Review',
         short_name: 'Enformesis',
-        description: 'Smart daily review for IELTS vocabulary, paraphrases, and mistakes',
+        description: 'Smart daily review for vocabulary you save while reading and studying',
         theme_color: '#FAF9F5',
         background_color: '#FAF9F5',
         display: 'standalone',

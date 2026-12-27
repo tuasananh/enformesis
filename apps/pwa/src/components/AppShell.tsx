@@ -9,7 +9,6 @@ import {
   Layers,
   RefreshCw,
   Settings,
-  Sparkles,
   VolumeX,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -21,7 +20,6 @@ import { MobileInstallBanner, SidebarInstallPrompt } from './InstallAppPrompt';
 const NAV_ITEMS = [
   { to: '/', label: 'Review', icon: Layers },
   { to: '/vocab', label: 'Vocab', icon: BookOpen },
-  { to: '/vault', label: 'Vault', icon: Sparkles },
   { to: '/stats', label: 'Stats', icon: BarChart3 },
   { to: '/settings', label: 'Settings', icon: Settings },
 ] as const;
@@ -83,7 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div>
             <div className="text-sm leading-none font-semibold tracking-tight">Enformesis</div>
             <div className="mt-0.5 text-[11px] text-stone-muted dark:text-slate-400">
-              IELTS Vocabulary
+              Smart Vocabulary
             </div>
           </div>
         </div>
@@ -209,7 +207,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Mobile Bottom Navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white/95 pb-safe backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto grid max-w-lg grid-cols-5">
+        <div className="mx-auto grid max-w-lg grid-cols-4">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}

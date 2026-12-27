@@ -4,7 +4,6 @@ import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ReviewPage } from './pages/ReviewPage';
 import { VocabBankPage } from './pages/VocabBankPage';
-import { ParaphraseMistakePage } from './pages/ParaphraseMistakePage';
 import { StatsPage } from './pages/StatsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PairPage } from './pages/PairPage';
@@ -84,7 +83,6 @@ export function App() {
           <Routes>
             <Route path="/" element={<ReviewPage />} />
             <Route path="/vocab" element={<VocabBankPage />} />
-            <Route path="/vault" element={<ParaphraseMistakePage />} />
             <Route path="/stats" element={<StatsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/pair" element={<PairPage />} />

@@ -4,8 +4,6 @@ import {
   uuidv7,
   type FsrsParams,
   type LookupResponse,
-  type MistakeEntry,
-  type ParaphrasePair,
   type ReviewLog,
   type StudyCard,
   type SyncMutation,
@@ -59,8 +57,6 @@ const DEFAULT_USER_PREFERENCES: UserPreferences = {
 
 export class EnformesisDB extends Dexie {
   vocab_entries!: Table<VocabEntry, string>;
-  paraphrase_pairs!: Table<ParaphrasePair, string>;
-  mistakes!: Table<MistakeEntry, string>;
   cards!: Table<StudyCard, string>;
   review_logs!: Table<ReviewLog, string>;
   word_cache!: Table<LocalWordCacheRecord, string>;
@@ -86,6 +82,33 @@ export class EnformesisDB extends Dexie {
       sync_meta: '&user_id',
       local_device_secrets: '&key',
     });
+
+    this.version(2)
+      .stores({
+        vocab_entries:
+          '&id, [user_id+deleted_at+client_updated_at], [user_id+deleted_at+normalized_key], *tags',
+        paraphrase_pairs: null,
+        mistakes: null,
+        cards: '&id, [user_id+deleted_at+suspended+fsrs_due_at], entry_id',
+        review_logs: '&id, [user_id+reviewed_at], [user_id+revoked_at+study_day], card_id',
+        word_cache: '&cache_key, updated_at',
+        sync_queue: '++seq, [user_id+entity_type+entity_id], status, created_at',
+        sync_meta: '&user_id',
+        local_device_secrets: '&key',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('cards')
+          .filter((c: { card_type?: string }) => c.card_type === 'paraphrase')
+          .delete();
+        await tx
+          .table('sync_queue')
+          .filter(
+            (q: { entity_type?: string }) =>
+              q.entity_type === 'mistake' || q.entity_type === 'paraphrase_pair',
+          )
+          .delete();
+      });
   }
 }
 

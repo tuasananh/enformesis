@@ -1,69 +1,11 @@
 import { ExternalLink, Volume2 } from 'lucide-react';
-import {
-  fnv1a32,
-  type MistakeEntry,
-  type ParaphrasePair,
-  type StudyCard,
-  type VocabEntry,
-} from '@enformesis/shared';
+import type { StudyCard, VocabEntry } from '@enformesis/shared';
 import { playPronunciation } from '../../lib/audio';
-import { formatQuestionType } from '../../lib/labels';
 import { SafeExternalLink } from '../SafeExternalLink';
 
 export interface HydratedReviewCard {
   card: StudyCard;
-  vocab?: VocabEntry;
-  paraphrase?: ParaphrasePair;
-  paraphraseDistractors?: string[];
-  mistake?: MistakeEntry;
-}
-
-const FALLBACK_IELTS_DISTRACTORS: readonly string[] = [
-  'expanded habitats for local animals',
-  'had no measurable effect on fauna',
-  'relocated coastal marine plants',
-  'demonstrated a negligible decline',
-  'remained largely unchanged over time',
-  'challenged prevailing scientific assumptions',
-  'reduced reliance on public subsidies',
-  'accelerated urban infrastructure growth',
-  'confirmed through longitudinal field trials',
-  'restricted access to historical archives',
-];
-
-export function buildQuickMatchOptions(
-  cardId: string,
-  reps: number,
-  correctPhrase: string,
-  deckDistractors: readonly string[],
-): string[] {
-  const normCorrect = correctPhrase.trim().toLowerCase();
-  const seen = new Set<string>([normCorrect]);
-  const pool: string[] = [];
-
-  for (const candidate of [...deckDistractors, ...FALLBACK_IELTS_DISTRACTORS]) {
-    const clean = candidate.trim();
-    const norm = clean.toLowerCase();
-    if (!clean || seen.has(norm)) continue;
-    seen.add(norm);
-    pool.push(clean);
-    if (pool.length >= 3) break;
-  }
-
-  // Deterministic Fisher-Yates shuffle seeded by (cardId, reps) so order changes across reviews
-  const options = [correctPhrase.trim(), ...pool.slice(0, 3)];
-  let seed = fnv1a32(`${cardId}:${reps}`);
-  for (let i = options.length - 1; i > 0; i--) {
-    seed = Math.imul(seed ^ (seed >>> 15), 0x85ebca6b) >>> 0;
-    const j = seed % (i + 1);
-    const a = options[i];
-    const b = options[j];
-    if (a !== undefined && b !== undefined) {
-      options[i] = b;
-      options[j] = a;
-    }
-  }
-  return options;
+  vocab: VocabEntry;
 }
 
 export function AudioButtons({
@@ -116,11 +58,9 @@ export function AudioButtons({
 
 export function VocabBackDetails({
   vocab,
-  mistake,
   showVietnamese,
 }: {
   vocab: VocabEntry;
-  mistake?: MistakeEntry;
   showVietnamese: boolean;
 }) {
   return (
@@ -173,26 +113,6 @@ export function VocabBackDetails({
           <p className="font-serif text-[15px] leading-relaxed text-stone-700 italic dark:text-slate-300">
             “{vocab.context_sentence}”
           </p>
-        </div>
-      )}
-
-      {mistake && (
-        <div className="space-y-1 rounded-xl border border-rose-200/70 bg-rose-50/80 p-3 text-xs dark:border-rose-900/60 dark:bg-rose-950/30">
-          <div className="font-semibold text-rose-700 dark:text-rose-300">
-            From Your Mistakes ({formatQuestionType(mistake.question_type)})
-          </div>
-          {mistake.user_answer && (
-            <div className="text-stone-600 dark:text-slate-300">
-              Your old answer:{' '}
-              <span className="text-rose-600 line-through">{mistake.user_answer}</span> →{' '}
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                {mistake.correct_answer}
-              </span>
-            </div>
-          )}
-          {mistake.trap_note && (
-            <p className="text-stone-600 dark:text-slate-300">{mistake.trap_note}</p>
-          )}
         </div>
       )}
 

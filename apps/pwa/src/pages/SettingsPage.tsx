@@ -61,21 +61,13 @@ export function SettingsPage() {
   };
 
   const handleExportJson = async () => {
-    const [vocab, pairs, mistakes, cards, logs] = await Promise.all([
+    const [vocab, cards, logs] = await Promise.all([
       db.vocab_entries.filter((v) => v.user_id === userId && v.deleted_at === 0).toArray(),
-      db.paraphrase_pairs.filter((p) => p.user_id === userId && p.deleted_at === 0).toArray(),
-      db.mistakes.filter((m) => m.user_id === userId && m.deleted_at === 0).toArray(),
       db.cards.filter((c) => c.user_id === userId && c.deleted_at === 0).toArray(),
       db.review_logs.filter((l) => l.user_id === userId && l.revoked_at === 0).toArray(),
     ]);
     const blob = new Blob(
-      [
-        JSON.stringify(
-          { exportedAt: new Date().toISOString(), vocab, pairs, mistakes, cards, logs },
-          null,
-          2,
-        ),
-      ],
+      [JSON.stringify({ exportedAt: new Date().toISOString(), vocab, cards, logs }, null, 2)],
       { type: 'application/json' },
     );
     const url = URL.createObjectURL(blob);
@@ -197,7 +189,7 @@ export function SettingsPage() {
               onChange={(e) => void handleAccentChange(e.target.value as 'uk' | 'us')}
               className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
             >
-              <option value="uk">British (UK — IELTS Primary)</option>
+              <option value="uk">British (UK)</option>
               <option value="us">American (US)</option>
             </select>
           </div>
@@ -253,8 +245,7 @@ export function SettingsPage() {
           <div>
             <div className="text-sm font-semibold">Download Backup</div>
             <div className="text-xs text-stone-muted">
-              Exports all your saved words, paraphrases, mistakes, and study progress as a JSON
-              file.
+              Exports all your saved words, review cards, and study progress as a JSON file.
             </div>
           </div>
         </div>

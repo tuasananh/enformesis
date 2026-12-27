@@ -12,7 +12,7 @@ import {
   readSyncMeta,
   recordReviewOffline,
   saveUserSettingsOffline,
-  seedStarterIeltsDeck,
+  seedStarterDeck,
   toggleSuspendCardOffline,
   undoReviewOffline,
 } from '../db/dexie';
@@ -104,32 +104,11 @@ export function ReviewPage() {
 
     // Hydrate only active + 5-card lookahead to keep mobile memory light
     const slice = filtered.slice(0, 6);
-    const hasParaphrase = slice.some((c) => c.card_type === 'paraphrase');
-    const otherPairs = hasParaphrase
-      ? await db.paraphrase_pairs
-          .where('[user_id+deleted_at+client_updated_at]')
-          .between([userId, 0, 0], [userId, 0, Number.MAX_SAFE_INTEGER], true, true)
-          .limit(30)
-          .toArray()
-      : [];
-
     const hydrated: HydratedReviewCard[] = [];
     for (const card of slice) {
-      const vocab = card.entry_id ? await db.vocab_entries.get(card.entry_id) : undefined;
-      const paraphrase = card.paraphrase_id
-        ? await db.paraphrase_pairs.get(card.paraphrase_id)
-        : undefined;
-      const mistakeId = vocab?.source_mistake_id ?? paraphrase?.source_mistake_id ?? null;
-      const mistake = mistakeId ? await db.mistakes.get(mistakeId) : undefined;
-      const paraphraseDistractors = paraphrase
-        ? otherPairs
-            .filter((p) => p.id !== paraphrase.id)
-            .map((p) =>
-              card.card_variant === 'passage_to_question' ? p.question_phrase : p.passage_phrase,
-            )
-        : undefined;
-      if (vocab || paraphrase) {
-        hydrated.push({ card, vocab, paraphrase, paraphraseDistractors, mistake });
+      const vocab = await db.vocab_entries.get(card.entry_id);
+      if (vocab) {
+        hydrated.push({ card, vocab });
       }
     }
     return { totalDue: filtered.length, items: hydrated };
@@ -260,9 +239,9 @@ export function ReviewPage() {
   };
 
   const handleLoadStarter = async () => {
-    await seedStarterIeltsDeck(userId);
+    await seedStarterDeck(userId);
     setNowMs(Date.now());
-    showToast('Added 3 sample IELTS words + 1 paraphrase pair (11 review cards).');
+    showToast('Added 3 sample words (9 review cards).');
     scheduleDebouncedSync(userId);
   };
 
@@ -358,16 +337,10 @@ export function ReviewPage() {
                 onClick={() =>
                   setRevealState({ cardId: activeItem.card.id, revealed: true, typedAnswer })
                 }
-                className={
-                  activeItem.card.card_type === 'paraphrase'
-                    ? 'flex w-full items-center justify-center gap-1.5 rounded-2xl border border-stone-200 py-2.5 text-xs font-medium text-stone-500 transition hover:bg-stone-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800'
-                    : 'flex w-full items-center justify-center gap-2 rounded-2xl bg-oxford py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800 active:scale-[0.99]'
-                }
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-oxford py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800 active:scale-[0.99]"
               >
                 <Eye className="h-4 w-4" />
-                {activeItem.card.card_type === 'paraphrase'
-                  ? 'Skip & Reveal Answer'
-                  : 'Show Answer'}
+                Show Answer
                 <span className="hidden text-xs font-normal opacity-70 sm:inline">(Space)</span>
               </button>
             ) : (
@@ -399,7 +372,7 @@ export function ReviewPage() {
           </h2>
           <p className="mx-auto max-w-md text-sm leading-relaxed text-stone-muted dark:text-slate-400">
             {totalCardCount === 0
-              ? 'Save words from Study4, YouTube, or any webpage with 1 click — or load a sample IELTS set to try all 4 card types right now.'
+              ? 'Save words from any webpage or YouTube video with 1 click — or load a sample word set to try all 3 review modes right now.'
               : "You've finished all cards due right now. Cards return automatically right before you're likely to forget them."}
           </p>
 
@@ -410,7 +383,7 @@ export function ReviewPage() {
               className="inline-flex items-center gap-2 rounded-2xl bg-oxford px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800"
             >
               <Sparkles className="h-4 w-4" />
-              Load Sample IELTS Band 7.5 Set
+              Load Sample Word Set
             </button>
           )}
         </div>

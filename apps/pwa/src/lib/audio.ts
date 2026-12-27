@@ -2,7 +2,7 @@ let activeAudio: HTMLAudioElement | null = null;
 
 /**
  * Plays pronunciation audio via same-origin `/api/audio/:ref` or `/api/audio/tts` (guaranteed UK/US MP3),
- * supporting slow IELTS listening playback (e.g. rate = 0.78), with graceful Web Speech API fallback offline.
+ * supporting slow listening playback (e.g. rate = 0.78), with graceful Web Speech API fallback offline.
  */
 export async function playPronunciation(opts: {
   text: string;

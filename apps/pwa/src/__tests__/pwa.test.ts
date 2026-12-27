@@ -12,7 +12,6 @@ import {
   migrateGuestLocalRecords,
   readSyncMeta,
   recordReviewOffline,
-  saveParaphraseOffline,
   saveUserSettingsOffline,
   saveVocabOffline,
   softDeleteVocabOffline,
@@ -91,17 +90,11 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
   it('atomically rewrites guest records to realUserId on sign-in and cascades parent deletes', async () => {
     const now = Date.now();
     const { entry } = await saveVocabOffline('guest', { term: 'feasible' }, testDb, now);
-    await saveParaphraseOffline(
-      'guest',
-      { passage_phrase: 'cost-effective', question_phrase: 'economically viable' },
-      testDb,
-      now + 10,
-    );
+    await saveVocabOffline('guest', { term: 'viable' }, testDb, now + 10);
 
     const migrated = await migrateGuestLocalRecords('real-user-99', testDb);
-    expect(migrated.vocab_entries.length).toBe(1);
-    expect(migrated.paraphrase_pairs.length).toBe(1);
-    expect(migrated.cards.length).toBe(4); // classic + dictation + 2 directional paraphrase
+    expect(migrated.vocab_entries.length).toBe(2);
+    expect(migrated.cards.length).toBe(4); // 2 x (classic + dictation)
 
     // Soft-delete cascades to child cards locally
     await softDeleteVocabOffline({ ...entry, user_id: 'real-user-99' }, testDb, now + 100);
@@ -109,7 +102,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
       .where('[user_id+deleted_at+suspended+fsrs_due_at]')
       .between(['real-user-99', 0, 0, 0], ['real-user-99', 0, 0, Number.MAX_SAFE_INTEGER])
       .toArray();
-    expect(remaining.length).toBe(2); // Only the 2 paraphrase cards remain active
+    expect(remaining.length).toBe(2); // Only the second word's cards remain active
   });
 
   it('persists FSRS & preference updates locally and enqueues a coalesced settings mutation', async () => {
@@ -164,7 +157,6 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
     const mkEntry = (term: string): VocabEntry => ({
       id: uuidv7(now),
       user_id: uid,
-      source_mistake_id: null,
       term,
       normalized_key: term,
       lemma: term,
@@ -205,9 +197,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
       settings: null,
       planTier: 'free',
       changes: {
-        mistakes: [],
         vocab_entries: [mkEntry('detrimental')],
-        paraphrase_pairs: [],
         cards: [],
         review_logs: [],
       },
@@ -223,9 +213,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
       settings: null,
       planTier: 'free',
       changes: {
-        mistakes: [],
         vocab_entries: [mkEntry('mitigate')],
-        paraphrase_pairs: [],
         cards: [],
         review_logs: [],
       },
@@ -293,7 +281,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
           headSeq: 2,
           ackedMutationIds: body.mutations.map((m) => m.mutation_id),
           idRemap: {},
-          conflicts: { vocab_entries: [], paraphrase_pairs: [], mistakes: [], cards: [] },
+          conflicts: { vocab_entries: [], cards: [] },
         };
         return new Response(JSON.stringify(pushResp), {
           status: 200,
@@ -313,9 +301,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
             settings: null,
             planTier: 'free',
             changes: {
-              mistakes: [],
               vocab_entries: [],
-              paraphrase_pairs: [],
               cards: [],
               review_logs: [],
             },
@@ -341,7 +327,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
           headSeq: 1,
           ackedMutationIds: [firstMutationId],
           idRemap: {},
-          conflicts: { vocab_entries: [], paraphrase_pairs: [], mistakes: [], cards: [] },
+          conflicts: { vocab_entries: [], cards: [] },
         } satisfies SyncPushResponse),
         { status: 200, headers: { 'content-type': 'application/json' } },
       ),
@@ -416,9 +402,7 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
           },
           planTier: 'free',
           changes: {
-            mistakes: [],
             vocab_entries: [],
-            paraphrase_pairs: [],
             cards: [],
             review_logs: [],
           },

@@ -34,9 +34,7 @@ function remapPayloadRefs(
 
   remapField('id');
   remapField('entry_id');
-  remapField('paraphrase_id');
   remapField('card_id');
-  remapField('source_mistake_id');
 
   return changed ? (next as unknown as SyncMutation['payload']) : payload;
 }
@@ -50,27 +48,16 @@ async function applyIdRemapLocally(
 
   await database.transaction(
     'rw',
-    [
-      database.vocab_entries,
-      database.paraphrase_pairs,
-      database.cards,
-      database.review_logs,
-      database.sync_queue,
-    ],
+    [database.vocab_entries, database.cards, database.review_logs, database.sync_queue],
     async () => {
       for (const [oldId, newId] of entries) {
         await database.vocab_entries.delete(oldId);
-        await database.paraphrase_pairs.delete(oldId);
         await database.cards.delete(oldId);
 
-        // Rewrite child cards referencing a remapped vocab_entry or paraphrase_pair
+        // Rewrite child cards referencing a remapped vocab_entry
         const vocabCards = await database.cards.where('entry_id').equals(oldId).toArray();
         for (const c of vocabCards) {
           await database.cards.put({ ...c, entry_id: newId });
-        }
-        const paraCards = await database.cards.where('paraphrase_id').equals(oldId).toArray();
-        for (const c of paraCards) {
-          await database.cards.put({ ...c, paraphrase_id: newId });
         }
 
         const logs = await database.review_logs.where('card_id').equals(oldId).toArray();
@@ -107,9 +94,7 @@ async function applyPullChanges(
   await database.transaction(
     'rw',
     [
-      database.mistakes,
       database.vocab_entries,
-      database.paraphrase_pairs,
       database.cards,
       database.review_logs,
       database.sync_queue,
@@ -135,15 +120,11 @@ async function applyPullChanges(
         return rows.filter((r) => !blocked.has(r.id));
       };
 
-      const mistakes = skip('mistake', pull.changes.mistakes);
       const vocab = skip('vocab_entry', pull.changes.vocab_entries);
-      const pairs = skip('paraphrase_pair', pull.changes.paraphrase_pairs);
       const cards = skip('card', pull.changes.cards);
       const logs = skip('review_log', pull.changes.review_logs);
 
-      if (mistakes.length) await database.mistakes.bulkPut(mistakes);
       if (vocab.length) await database.vocab_entries.bulkPut(vocab);
-      if (pairs.length) await database.paraphrase_pairs.bulkPut(pairs);
       if (cards.length) await database.cards.bulkPut(cards);
       if (logs.length) await database.review_logs.bulkPut(logs);
 
@@ -294,19 +275,11 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
     await applyIdRemapLocally(database, pushData.idRemap);
 
     // Apply server conflict winners locally
-    await database.transaction(
-      'rw',
-      [database.mistakes, database.vocab_entries, database.paraphrase_pairs, database.cards],
-      async () => {
-        if (pushData.conflicts.mistakes.length)
-          await database.mistakes.bulkPut(pushData.conflicts.mistakes);
-        if (pushData.conflicts.vocab_entries.length)
-          await database.vocab_entries.bulkPut(pushData.conflicts.vocab_entries);
-        if (pushData.conflicts.paraphrase_pairs.length)
-          await database.paraphrase_pairs.bulkPut(pushData.conflicts.paraphrase_pairs);
-        if (pushData.conflicts.cards.length) await database.cards.bulkPut(pushData.conflicts.cards);
-      },
-    );
+    await database.transaction('rw', [database.vocab_entries, database.cards], async () => {
+      if (pushData.conflicts.vocab_entries.length)
+        await database.vocab_entries.bulkPut(pushData.conflicts.vocab_entries);
+      if (pushData.conflicts.cards.length) await database.cards.bulkPut(pushData.conflicts.cards);
+    });
   }
 
   // 2. Pull incremental deltas via monotonic sync_seq + opaque keyset cursor
@@ -380,18 +353,11 @@ export async function runGuestToAccountMigration(
 ): Promise<void> {
   return runWithSyncLock(realUserId, async () => {
     const payload = await migrateGuestLocalRecords(realUserId, database);
-    const total =
-      payload.mistakes.length +
-      payload.vocab_entries.length +
-      payload.paraphrase_pairs.length +
-      payload.cards.length +
-      payload.review_logs.length;
+    const total = payload.vocab_entries.length + payload.cards.length + payload.review_logs.length;
 
     if (total > 0) {
       const migratedEntityIds = new Set<string>([
-        ...payload.mistakes.map((m) => m.id),
         ...payload.vocab_entries.map((v) => v.id),
-        ...payload.paraphrase_pairs.map((p) => p.id),
         ...payload.cards.map((c) => c.id),
         ...payload.review_logs.map((l) => l.id),
       ]);
