@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { resolveCanonicalCaptureTerm } from '@enformesis/shared';
 import type { CaptureMessageResponse, LookupMessageResponse } from '../../lib/messages';
 import {
   createLookupFrame,
@@ -144,7 +145,7 @@ export function usePopupSearch({
   }, []);
 
   const saveFrame = useCallback(
-    async (frame: LookupFrame) => {
+    async (frame: LookupFrame, keepExactForm = false) => {
       if (savingFrameId !== null) return;
       setSavingFrameId(frame.id);
       try {
@@ -152,6 +153,7 @@ export function usePopupSearch({
           type: 'CAPTURE_VOCAB',
           term: frame.term,
           lookup: frame.lookupData,
+          keepExactForm,
           contextSentence: frame.contextSentence.trim(),
           sourceSite: 'extension-popup',
           sourceTitle: 'Popup Search',
@@ -177,9 +179,12 @@ export function usePopupSearch({
         );
 
         if (cap?.ok) {
-          const updatedRecent = await recordRecentLookup(frame.term, { saved: true }).catch(
-            () => null,
-          );
+          const savedTerm = resolveCanonicalCaptureTerm(frame.term, frame.lookupData, {
+            keepExactForm,
+          }).term;
+          const updatedRecent = await recordRecentLookup(savedTerm || frame.term, {
+            saved: true,
+          }).catch(() => null);
           if (updatedRecent) setRecentLookups(updatedRecent);
           await onStatusReload();
         }

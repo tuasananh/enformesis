@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { resolveCanonicalCaptureTerm } from '@enformesis/shared';
 import { playPronunciation } from '../../lib/audioPlayer';
 import {
   buildBreadcrumbs,
@@ -67,7 +68,7 @@ export interface VocabSearchPanelProps {
   onJumpFrame: (index: number) => void;
   onDrillWord: (word: string, contextSentence: string) => void;
   onContextChange: (frameId: number, contextSentence: string) => void;
-  onSaveFrame: (frame: LookupFrame) => void;
+  onSaveFrame: (frame: LookupFrame, keepExactForm?: boolean) => void;
 }
 
 export function VocabSearchPanel({
@@ -133,9 +134,16 @@ export function VocabSearchPanel({
   const secondaryEntries = entries.slice(1, 3);
   const firstDef = primary?.en_defs[0];
   const dictionaryExample = primary?.examples[0] ?? null;
+  const canonical = resolveCanonicalCaptureTerm(currentFrame.term, currentFrame.lookupData);
   const rootHint = extractRootHint(currentFrame.term, currentFrame.lookupData?.lemma, firstDef);
+  const isRedundantBaseHint =
+    canonical.isLemmatized &&
+    rootHint !== null &&
+    rootHint.toLowerCase() === canonical.term.toLowerCase();
   const showRootHint =
-    rootHint !== null && !stack.some((f) => f.term.toLowerCase() === rootHint.toLowerCase());
+    rootHint !== null &&
+    !isRedundantBaseHint &&
+    !stack.some((f) => f.term.toLowerCase() === rootHint.toLowerCase());
   const collocations = currentFrame.lookupData?.collocations ?? [];
   const synonyms = currentFrame.lookupData?.ielts_synonyms ?? [];
   const isContextOpen =
@@ -144,7 +152,7 @@ export function VocabSearchPanel({
   const handlePlay = async (accent: 'uk' | 'us') => {
     setAudioBusy(accent);
     setAudioErr(null);
-    const res = await playPronunciation(currentFrame.term, accent);
+    const res = await playPronunciation(canonical.term || currentFrame.term, accent);
     setAudioBusy(null);
     if (!res.ok) {
       setAudioErr(res.error);
@@ -188,6 +196,7 @@ export function VocabSearchPanel({
         <div className="result-word-row">
           <span className="result-word">{currentFrame.term}</span>
           {primary?.pos && <span className="pos-badge">{primary.pos}</span>}
+          {canonical.isLemmatized && <span className="base-badge">base: {canonical.term}</span>}
         </div>
         <div className="audio-row">
           <button
@@ -242,7 +251,7 @@ export function VocabSearchPanel({
                     type="button"
                     className="root-btn"
                     onClick={() =>
-                      onDrillWord(rootHint, firstDef || currentFrame.contextSentence || '')
+                      onDrillWord(rootHint, currentFrame.contextSentence || firstDef || '')
                     }
                   >
                     Root: {rootHint} →
@@ -352,14 +361,28 @@ export function VocabSearchPanel({
           type="button"
           className={currentFrame.saved ? 'btn btn-saved save-btn' : 'btn btn-primary save-btn'}
           disabled={saving || currentFrame.lookupState === 'loading'}
-          onClick={() => onSaveFrame(currentFrame)}
+          onClick={() => onSaveFrame(currentFrame, false)}
         >
           {saving
             ? 'Saving…'
             : currentFrame.saved
               ? '✓ Saved to Vocab Bank'
-              : '+ Save to Vocab Bank'}
+              : canonical.isLemmatized
+                ? `+ Save “${canonical.term}” to Vocab Bank`
+                : '+ Save to Vocab Bank'}
         </button>
+        {canonical.isLemmatized &&
+          !currentFrame.saved &&
+          !saving &&
+          currentFrame.lookupState !== 'loading' && (
+            <button
+              type="button"
+              className="exact-save-btn"
+              onClick={() => onSaveFrame(currentFrame, true)}
+            >
+              Save exact “{currentFrame.term}” instead
+            </button>
+          )}
       </div>
 
       {currentFrame.statusMessage && <p className="msg">{currentFrame.statusMessage}</p>}

@@ -1,4 +1,4 @@
-import { pickRandomThinkingVerb } from '@enformesis/shared';
+import { pickRandomThinkingVerb, resolveCanonicalCaptureTerm } from '@enformesis/shared';
 import { playPronunciation } from './audioPlayer';
 import type {
   CaptureMessageResponse,
@@ -238,7 +238,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     if (getCurrentFrame().id === frame.id) renderCurrentFrame();
   };
 
-  const handleSave = async (frame: LookupFrame) => {
+  const handleSave = async (frame: LookupFrame, keepExactForm = false) => {
     hasUserInteracted = true;
     frame.saveLabel = 'Saving…';
     renderCurrentFrame();
@@ -246,6 +246,8 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       type: 'CAPTURE_VOCAB',
       term: frame.term,
       lookup: frame.lookupData,
+      keepExactForm,
+      aiInferredPos: frame.aiResult?.inferred_pos ?? null,
       enMeaning: frame.aiResult?.contextual_en_meaning,
       viMeaning: frame.aiResult?.contextual_vi_meaning,
       collocations: frame.aiResult?.collocations,
@@ -281,6 +283,11 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     const crumbBar = renderBreadcrumbBar(stack, jumpTo);
     if (crumbBar) crumbsSlot.appendChild(crumbBar);
 
+    const canonical = resolveCanonicalCaptureTerm(frame.term, frame.lookupData, {
+      aiInferredPos: frame.aiResult?.inferred_pos ?? null,
+    });
+    const spokenTerm = canonical.term || frame.term;
+
     thinkingCleanup = renderPopoverBody({
       body,
       frame,
@@ -292,7 +299,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       onPlayAudio: (audioBtn, accentLabel) => {
         audioBtn.disabled = true;
         audioBtn.textContent = '🔊 …';
-        void playPronunciation(frame.term, settings.defaultAccent).then((result) => {
+        void playPronunciation(spokenTerm, settings.defaultAccent).then((result) => {
           if (closed || getCurrentFrame().id !== frame.id) return;
           audioBtn.disabled = false;
           audioBtn.textContent = accentLabel;
@@ -307,12 +314,18 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     });
 
     actions.replaceChildren();
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'enf-actions-row';
+
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'enf-btn enf-btn-primary';
-    saveBtn.textContent = frame.saveLabel;
+    saveBtn.textContent =
+      frame.saveLabel === 'Save' && canonical.isLemmatized
+        ? `Save “${canonical.term}”`
+        : frame.saveLabel;
     saveBtn.disabled = frame.saved || frame.saveLabel === 'Saving…';
-    saveBtn.onclick = () => void handleSave(frame);
+    saveBtn.onclick = () => void handleSave(frame, false);
 
     const aiBtn = document.createElement('button');
     aiBtn.type = 'button';
@@ -323,7 +336,18 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     aiBtn.title = 'Get contextual meaning & synonyms';
     aiBtn.onclick = () => void runAiEnrichment(frame);
 
-    actions.append(saveBtn, aiBtn);
+    actionsRow.append(saveBtn, aiBtn);
+    actions.append(actionsRow);
+
+    if (canonical.isLemmatized && !frame.saved && frame.saveLabel !== 'Saving…') {
+      const exactBtn = document.createElement('button');
+      exactBtn.type = 'button';
+      exactBtn.className = 'enf-exact-link';
+      exactBtn.textContent = `Save exact “${frame.term}” instead`;
+      exactBtn.onclick = () => void handleSave(frame, true);
+      actions.append(exactBtn);
+    }
+
     positioner.update(!hasUserInteracted);
   };
 

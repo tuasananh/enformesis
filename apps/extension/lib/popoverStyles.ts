@@ -194,10 +194,41 @@ export const POPOVER_CSS = `
     font-size: 12px;
     line-height: 1.4;
   }
+  .enf-base-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: #3730A3;
+    background: #EEF2FF;
+    border-radius: 999px;
+    padding: 1px 7px;
+  }
   .enf-actions {
     flex-shrink: 0;
-    display: flex; gap: 6px; padding: 10px 14px;
-    border-top: 1px solid #E7E5E4; background: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 14px;
+    border-top: 1px solid #E7E5E4;
+    background: #FFFFFF;
+  }
+  .enf-actions-row {
+    display: flex;
+    gap: 6px;
+  }
+  .enf-exact-link {
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    color: #57534E;
+    text-align: center;
+    cursor: pointer;
+  }
+  .enf-exact-link:hover {
+    color: #3730A3;
+    text-decoration: underline;
   }
   .enf-btn {
     flex: 1; border: none; border-radius: 10px; padding: 8px 10px;

@@ -1,4 +1,8 @@
-import { pickRandomThinkingVerb, type EnrichResponse } from '@enformesis/shared';
+import {
+  pickRandomThinkingVerb,
+  resolveCanonicalCaptureTerm,
+  type EnrichResponse,
+} from '@enformesis/shared';
 import {
   buildBreadcrumbs,
   extractRootHint,
@@ -234,6 +238,9 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
     body.appendChild(loadingEl);
   } else if (frame.lookupState === 'loaded' && frame.lookupData) {
     const first = frame.lookupData.entries[0];
+    const canonical = resolveCanonicalCaptureTerm(frame.term, frame.lookupData, {
+      aiInferredPos: frame.aiResult?.inferred_pos ?? null,
+    });
     const meta = document.createElement('div');
     meta.className = 'enf-meta';
     if (first?.pos) {
@@ -241,6 +248,12 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
       posEl.className = 'enf-pos';
       posEl.textContent = first.pos;
       meta.appendChild(posEl);
+    }
+    if (canonical.isLemmatized) {
+      const baseEl = document.createElement('span');
+      baseEl.className = 'enf-base-badge';
+      baseEl.textContent = `base: ${canonical.term}`;
+      meta.appendChild(baseEl);
     }
     const preferredIpa =
       settings.defaultAccent === 'us'
@@ -269,7 +282,15 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
     }
 
     const rootHint = extractRootHint(frame.term, frame.lookupData.lemma, first?.en_defs[0]);
-    if (rootHint && !stack.some((item) => item.term.toLowerCase() === rootHint.toLowerCase())) {
+    const isRedundantBaseHint =
+      canonical.isLemmatized &&
+      rootHint !== null &&
+      rootHint.toLowerCase() === canonical.term.toLowerCase();
+    if (
+      rootHint &&
+      !isRedundantBaseHint &&
+      !stack.some((item) => item.term.toLowerCase() === rootHint.toLowerCase())
+    ) {
       const rootRow = document.createElement('div');
       rootRow.className = 'enf-root-row';
       const rootBtn = document.createElement('button');
@@ -278,7 +299,7 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
       rootBtn.textContent = `Root: ${rootHint} →`;
       rootBtn.title = `Look up base word “${rootHint}”`;
       rootBtn.onclick = () =>
-        opts.onDrillWord(rootHint, first?.en_defs[0] || frame.contextSentence);
+        opts.onDrillWord(rootHint, frame.contextSentence || first?.en_defs[0] || '');
       rootRow.appendChild(rootBtn);
       body.appendChild(rootRow);
     }

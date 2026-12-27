@@ -10,6 +10,8 @@ export type ExtMessage =
       type: 'CAPTURE_VOCAB';
       term: string;
       lookup?: LookupResponse | null;
+      keepExactForm?: boolean;
+      aiInferredPos?: string | null;
       enMeaning?: string;
       viMeaning?: string;
       collocations?: string[];

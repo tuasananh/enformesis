@@ -1,10 +1,13 @@
 import {
+  audioRefMatchesTerm,
+  buildAudioRef,
   computeContextHash,
   extractClozeSurfaceForm,
   generateCardsForVocab,
   isSafeHttpUrl,
   normalizeCanonicalSourceId,
   normalizeTermKey,
+  resolveCanonicalCaptureTerm,
   uuidv7,
   type VocabEntry,
 } from '@enformesis/shared';
@@ -53,30 +56,48 @@ export async function handleCaptureVocab(
   const now = Date.now();
   const userId = auth.user?.id ?? 'guest';
   const ownerUserId = auth.user?.id ?? null;
-  const term = msg.term.trim().slice(0, 120);
+  const canonical = resolveCanonicalCaptureTerm(msg.term, msg.lookup, {
+    keepExactForm: msg.keepExactForm,
+    aiInferredPos: msg.aiInferredPos,
+  });
+  const term = canonical.term;
+  const lemma = canonical.lemma;
   const firstPos = msg.lookup?.entries[0];
   const contextSentence = msg.contextSentence.trim().slice(0, 600);
   const safeUrl = isSafeHttpUrl(msg.sourceUrl) ? msg.sourceUrl : null;
   const cleanSourceSite = msg.sourceSite.trim().slice(0, 64);
+  const audioUkRef =
+    firstPos?.audio_uk_ref && audioRefMatchesTerm(firstPos.audio_uk_ref, term)
+      ? firstPos.audio_uk_ref
+      : buildAudioRef('en-gb', term);
+  const audioUsRef =
+    firstPos?.audio_us_ref && audioRefMatchesTerm(firstPos.audio_us_ref, term)
+      ? firstPos.audio_us_ref
+      : buildAudioRef('en-us', term);
 
   const entry: VocabEntry = {
     id: uuidv7(now),
     user_id: userId,
     term,
     normalized_key: normalizeTermKey(term),
-    lemma: msg.lookup?.lemma ? msg.lookup.lemma.slice(0, 120) : null,
+    lemma,
     pos: firstPos?.pos ? firstPos.pos.slice(0, 32) : null,
     sense_key: firstPos?.pos ? firstPos.pos.slice(0, 64) : 'default',
     context_hash: computeContextHash(contextSentence),
     ipa_uk: (firstPos?.ipa_uk ?? '').slice(0, 120),
     ipa_us: (firstPos?.ipa_us ?? '').slice(0, 120),
-    audio_uk_ref: firstPos?.audio_uk_ref ?? null,
-    audio_us_ref: firstPos?.audio_us_ref ?? null,
+    audio_uk_ref: audioUkRef,
+    audio_us_ref: audioUsRef,
     en_meaning: (msg.enMeaning ?? firstPos?.en_defs[0] ?? '').slice(0, 1000),
     vi_meaning: (msg.viMeaning ?? firstPos?.vi_defs.join('; ') ?? '').slice(0, 1000),
     accepted_answers: [],
     context_sentence: contextSentence,
-    cloze_surface_form: extractClozeSurfaceForm(contextSentence, term, msg.lookup?.lemma),
+    cloze_surface_form: extractClozeSurfaceForm(
+      contextSentence,
+      term,
+      lemma,
+      canonical.surfaceForm,
+    ),
     source_site: cleanSourceSite,
     source_title: msg.sourceTitle.slice(0, 250),
     source_canonical_id: normalizeCanonicalSourceId(safeUrl),

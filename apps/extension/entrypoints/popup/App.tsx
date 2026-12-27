@@ -316,8 +316,8 @@ export function PopupApp() {
           onJumpFrame={search.jumpToFrame}
           onDrillWord={search.drillWord}
           onContextChange={search.updateFrameContext}
-          onSaveFrame={(frame) => {
-            void search.saveFrame(frame);
+          onSaveFrame={(frame, keepExactForm) => {
+            void search.saveFrame(frame, keepExactForm);
           }}
         />
       </main>
