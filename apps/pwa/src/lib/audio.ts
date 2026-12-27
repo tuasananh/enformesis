@@ -1,3 +1,5 @@
+import { audioRefMatchesTerm } from '@enformesis/shared';
+
 let activeAudio: HTMLAudioElement | null = null;
 
 /**
@@ -21,9 +23,11 @@ export async function playPronunciation(opts: {
     activeAudio = null;
   }
 
-  const audioUrl = opts.audioRef
-    ? `/api/audio/${encodeURIComponent(opts.audioRef)}`
-    : `/api/audio/tts?text=${encodeURIComponent(cleanText)}&accent=${accent}`;
+  const useAudioRef = Boolean(opts.audioRef && audioRefMatchesTerm(opts.audioRef, cleanText));
+  const audioUrl =
+    useAudioRef && opts.audioRef
+      ? `/api/audio/${encodeURIComponent(opts.audioRef)}`
+      : `/api/audio/tts?text=${encodeURIComponent(cleanText)}&accent=${accent}`;
 
   if (typeof Audio !== 'undefined' && navigator.onLine !== false) {
     try {

@@ -1,4 +1,6 @@
 import {
+  audioRefMatchesTerm,
+  buildAudioRef,
   computeContextHash,
   extractClozeSurfaceForm,
   generateCardsForVocab,
@@ -23,6 +25,7 @@ interface CreateVocabInput {
   vi_meaning?: string;
   accepted_answers?: string[];
   context_sentence?: string;
+  cloze_surface_form?: string | null;
   source_site?: string;
   source_title?: string;
   source_url?: string | null;
@@ -63,8 +66,20 @@ export async function saveVocabOffline(
   const senseKey = (input.sense_key || 'default').slice(0, 64);
   const contextSentence = (input.context_sentence ?? '').trim().slice(0, 600);
   const contextHash = computeContextHash(contextSentence);
-  const surface = extractClozeSurfaceForm(contextSentence, term, input.lemma);
-  const slug = encodeURIComponent(term.toLowerCase());
+  const surface = extractClozeSurfaceForm(
+    contextSentence,
+    term,
+    input.lemma,
+    input.cloze_surface_form,
+  );
+  const resolvedAudioUk =
+    input.audio_uk_ref && audioRefMatchesTerm(input.audio_uk_ref, term)
+      ? input.audio_uk_ref
+      : buildAudioRef('en-gb', term);
+  const resolvedAudioUs =
+    input.audio_us_ref && audioRefMatchesTerm(input.audio_us_ref, term)
+      ? input.audio_us_ref
+      : buildAudioRef('en-us', term);
   const cleanCollocations = sanitizeStringList(input.collocations, 160, 20, 2048);
   const cleanTags = sanitizeStringList(input.tags, 40, 20, 1024);
   const cleanAccepted = sanitizeStringList(input.accepted_answers, 120, 20, 1024);
@@ -116,8 +131,8 @@ export async function saveVocabOffline(
     context_hash: contextHash,
     ipa_uk: (input.ipa_uk ?? '').slice(0, 120),
     ipa_us: (input.ipa_us ?? '').slice(0, 120),
-    audio_uk_ref: input.audio_uk_ref ?? `dict:v1:en-gb:${slug}`,
-    audio_us_ref: input.audio_us_ref ?? `dict:v1:en-us:${slug}`,
+    audio_uk_ref: resolvedAudioUk,
+    audio_us_ref: resolvedAudioUs,
     en_meaning: (input.en_meaning ?? '').slice(0, 1000),
     vi_meaning: (input.vi_meaning ?? '').slice(0, 1000),
     accepted_answers: cleanAccepted,
@@ -165,11 +180,32 @@ export async function updateVocabOffline(
 ): Promise<VocabEntry> {
   const term = (patch.term ?? existing.term).trim().slice(0, 120);
   const normalizedKey = normalizeTermKey(term);
+  const nextLemma =
+    patch.lemma !== undefined ? (patch.lemma ? patch.lemma.slice(0, 120) : null) : existing.lemma;
   const contextSentence = (patch.context_sentence ?? existing.context_sentence)
     .trim()
     .slice(0, 600);
   const contextHash = computeContextHash(contextSentence);
-  const surface = extractClozeSurfaceForm(contextSentence, term, patch.lemma ?? existing.lemma);
+  const preferredSurface =
+    patch.cloze_surface_form !== undefined ? patch.cloze_surface_form : existing.cloze_surface_form;
+  const surface = extractClozeSurfaceForm(contextSentence, term, nextLemma, preferredSurface);
+  const termChanged = term.toLowerCase() !== existing.term.trim().toLowerCase();
+  const candidateAudioUk =
+    patch.audio_uk_ref !== undefined ? patch.audio_uk_ref : existing.audio_uk_ref;
+  const candidateAudioUs =
+    patch.audio_us_ref !== undefined ? patch.audio_us_ref : existing.audio_us_ref;
+  const nextAudioUk =
+    !termChanged && candidateAudioUk && audioRefMatchesTerm(candidateAudioUk, term)
+      ? candidateAudioUk
+      : patch.audio_uk_ref && audioRefMatchesTerm(patch.audio_uk_ref, term)
+        ? patch.audio_uk_ref
+        : buildAudioRef('en-gb', term);
+  const nextAudioUs =
+    !termChanged && candidateAudioUs && audioRefMatchesTerm(candidateAudioUs, term)
+      ? candidateAudioUs
+      : patch.audio_us_ref && audioRefMatchesTerm(patch.audio_us_ref, term)
+        ? patch.audio_us_ref
+        : buildAudioRef('en-us', term);
 
   // Guard local uq_vocab_dedup invariant before updating so sync_push never hits UNIQUE collision
   const sameKey = await database.vocab_entries
@@ -188,9 +224,12 @@ export async function updateVocabOffline(
     ...existing,
     term,
     normalized_key: normalizedKey,
+    lemma: nextLemma,
     pos: patch.pos !== undefined ? (patch.pos ? patch.pos.slice(0, 32) : null) : existing.pos,
     ipa_uk: patch.ipa_uk !== undefined ? patch.ipa_uk.slice(0, 120) : existing.ipa_uk,
     ipa_us: patch.ipa_us !== undefined ? patch.ipa_us.slice(0, 120) : existing.ipa_us,
+    audio_uk_ref: nextAudioUk,
+    audio_us_ref: nextAudioUs,
     en_meaning:
       patch.en_meaning !== undefined ? patch.en_meaning.slice(0, 1000) : existing.en_meaning,
     vi_meaning:
