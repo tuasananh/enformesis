@@ -16,6 +16,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveUserSettingsOffline } from '../db/dexie';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync, syncNow } from '../sync/syncEngine';
+import { MobileInstallBanner, SidebarInstallPrompt } from './InstallAppPrompt';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Review', icon: Layers },
@@ -115,6 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="space-y-2 border-t border-stone-200/80 pt-4 dark:border-slate-800">
+          <SidebarInstallPrompt />
           <button
             type="button"
             onClick={handleToggleQuietMode}
@@ -199,7 +201,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content */}
       <main className="min-w-0 flex-1 pb-24 md:pb-8">
-        <div className="mx-auto max-w-3xl px-4 py-5 md:py-8">{children}</div>
+        <div className="mx-auto max-w-3xl px-4 py-5 md:py-8">
+          <MobileInstallBanner />
+          {children}
+        </div>
       </main>
 
       {/* Mobile Bottom Navigation */}

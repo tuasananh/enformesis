@@ -1,7 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { initPwaInstallListener } from './lib/pwaInstall';
 import './index.css';
+
+initPwaInstallListener();
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {

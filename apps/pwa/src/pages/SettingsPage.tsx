@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, KeyRound, Link2, LogIn, LogOut, ShieldCheck } from 'lucide-react';
+import { SettingsInstallSection } from '../components/InstallAppPrompt';
 import { db, purgeUserLocalData, readSyncMeta, saveUserSettingsOffline } from '../db/dexie';
 import { fetchWithRefresh } from '../lib/apiClient';
 import { getActiveUserId, useUiStore } from '../store/uiStore';
@@ -152,6 +153,8 @@ export function SettingsPage() {
           </Link>
         </div>
       </section>
+
+      <SettingsInstallSection />
 
       {/* FSRS & Study Preferences */}
       <section className="space-y-4 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
