@@ -224,7 +224,9 @@ export function PopupApp() {
         <button
           type="button"
           className="btn btn-sec"
-          onClick={() => chrome.tabs.create({ url: settings.pwaOrigin })}
+          onClick={() => {
+            void chrome.tabs.create({ url: settings.pwaOrigin });
+          }}
         >
           Open App
         </button>
@@ -275,9 +277,11 @@ export function PopupApp() {
             <button
               type="button"
               className="btn btn-sec"
-              onClick={() =>
-                chrome.tabs.create({ url: `${settings.pwaOrigin.replace(/\/+$/, '')}/pair` })
-              }
+              onClick={() => {
+                void chrome.tabs.create({
+                  url: `${settings.pwaOrigin.replace(/\/+$/, '')}/pair`,
+                });
+              }}
             >
               Get Connect Code →
             </button>

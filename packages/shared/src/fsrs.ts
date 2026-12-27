@@ -67,7 +67,6 @@ export function toTsFsrsCard(card: StudyCard): TsFsrsCard {
     due: new Date(card.fsrs_due_at),
     stability: card.fsrs_stability,
     difficulty: card.fsrs_difficulty,
-    elapsed_days: Math.max(0, card.fsrs_elapsed_days),
     scheduled_days: Math.max(0, card.fsrs_scheduled_days),
     learning_steps: Math.max(0, card.fsrs_learning_steps),
     reps: Math.max(0, card.fsrs_reps),
@@ -158,7 +157,6 @@ export function scheduleCardReview(
   );
 
   const next = record.card;
-  const log = record.log;
   const reviewLogId = opts.reviewLogId ?? uuidv7(nowMs);
   const { studyDay, tzOffsetMin } = computeStudyDay(
     nowMs,
@@ -166,8 +164,15 @@ export function scheduleCardReview(
     opts.dayStart ?? 4,
   );
 
-  // Clamp elapsed_days >= 0 in case a device clock moved backward between reviews
-  const clampedElapsed = Math.max(0, Number.isFinite(next.elapsed_days) ? next.elapsed_days : 0);
+  // Derive elapsed days from actual review timestamps (clamped >= 0 in case device clock moved backward)
+  const clampedElapsed =
+    card.fsrs_state === State.New || card.fsrs_last_review_at === null
+      ? 0
+      : Math.max(0, Math.floor((nowMs - card.fsrs_last_review_at) / MS_PER_DAY));
+  const prevLastElapsed = Math.max(
+    0,
+    Number.isFinite(card.fsrs_elapsed_days) ? card.fsrs_elapsed_days : 0,
+  );
   const clampedScheduled = Math.max(
     0,
     Number.isFinite(next.scheduled_days) ? next.scheduled_days : 0,
@@ -203,8 +208,8 @@ export function scheduleCardReview(
     prev_due_at: card.fsrs_due_at,
     prev_stability: card.fsrs_stability,
     prev_difficulty: card.fsrs_difficulty,
-    prev_elapsed_days: Math.max(0, log.elapsed_days),
-    prev_last_elapsed_days: Math.max(0, log.last_elapsed_days),
+    prev_elapsed_days: clampedElapsed,
+    prev_last_elapsed_days: prevLastElapsed,
     prev_scheduled_days: Math.max(0, card.fsrs_scheduled_days),
     prev_learning_steps: Math.max(0, card.fsrs_learning_steps),
     prev_last_review_at: card.fsrs_last_review_at,

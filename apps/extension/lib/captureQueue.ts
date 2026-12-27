@@ -52,7 +52,7 @@ function resolveIdempotencyKey(payload: unknown, fallbackId: string): string {
 
 export function scheduleFlushAlarm(): void {
   try {
-    chrome.alarms?.create?.(FLUSH_ALARM_NAME, { delayInMinutes: 1, periodInMinutes: 2 });
+    void chrome.alarms?.create?.(FLUSH_ALARM_NAME, { delayInMinutes: 1, periodInMinutes: 2 });
   } catch {
     // Ignore when alarms API is unavailable in tests
   }

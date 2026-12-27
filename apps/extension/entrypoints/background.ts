@@ -300,21 +300,23 @@ export default defineBackground(() => {
     });
   }
 
-  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId !== 'enformesis-save-selection' || !info.selectionText) return;
     const term = info.selectionText.trim();
     if (!term || term.length > 120) return;
 
-    const lookupRes = await handleLookup(term);
-    await handleCaptureVocab({
-      type: 'CAPTURE_VOCAB',
-      term,
-      lookup: lookupRes.ok ? lookupRes.data : null,
-      contextSentence: '',
-      sourceSite: safeSourceSiteFromUrl(tab?.url),
-      sourceTitle: tab?.title || 'Chrome PDF / Web',
-      sourceUrl: tab?.url || '',
-    });
+    void (async () => {
+      const lookupRes = await handleLookup(term);
+      await handleCaptureVocab({
+        type: 'CAPTURE_VOCAB',
+        term,
+        lookup: lookupRes.ok ? lookupRes.data : null,
+        contextSentence: '',
+        sourceSite: safeSourceSiteFromUrl(tab?.url),
+        sourceTitle: tab?.title || 'Chrome PDF / Web',
+        sourceUrl: tab?.url || '',
+      });
+    })();
   });
 
   chrome.runtime.onMessage.addListener((message: ExtMessage, sender, sendResponse) => {
