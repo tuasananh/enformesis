@@ -1,5 +1,5 @@
 /**
- * Playful, IELTS-flavored thinking verbs shown while Gemini enriches a term in context.
+ * Playful thinking verbs shown while AI explains a word in context.
  * Rotated at a steady cadence so learners always get clear visual proof that AI is actively working.
  */
 const AI_THINKING_VERBS = [

@@ -69,7 +69,7 @@ export function uuidv7(nowMs: number = Date.now()): string {
 
 /**
  * Deterministic 64-bit FNV-1a hex hash (16 hex chars).
- * Used for context_hash, pair_hash, and deterministic FSRS fuzz seeds.
+ * Used for context_hash and deterministic FSRS fuzz seeds.
  */
 export function fnv1a64Hex(input: string): string {
   let hash = 0xcbf29ce484222325n;
@@ -96,7 +96,7 @@ export function fnv1a32(input: string): number {
 
 /**
  * Normalizes a vocabulary term for deduplication while preserving uppercase acronyms
- * (e.g., "US", "UK", "IELTS") separately from lowercase words ("us").
+ * (e.g., "US", "UK", "API") separately from lowercase words ("us").
  */
 export function normalizeTermKey(term: string): string {
   const collapsed = term.trim().replace(/\s+/g, ' ');
@@ -112,12 +112,6 @@ export function computeContextHash(contextSentence: string): string {
   return fnv1a64Hex(cleaned);
 }
 
-export function computePairHash(passagePhrase: string, questionPhrase: string): string {
-  const a = passagePhrase.trim().replace(/\s+/g, ' ').toLowerCase();
-  const b = questionPhrase.trim().replace(/\s+/g, ' ').toLowerCase();
-  return fnv1a64Hex(`${a}\u241f${b}`);
-}
-
 export function isSafeHttpUrl(url: string): boolean {
   try {
     const parsed = parseUrl(url);
@@ -129,23 +123,13 @@ export function isSafeHttpUrl(url: string): boolean {
 
 /**
  * Strips volatile attempt/timestamp params into a stable canonical source identifier.
- * Examples:
- * - https://study4.com/tests/1234/cambridge-18/results/999/ -> study4:test:1234
- * - https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s -> yt:dQw4w9WgXcQ
+ * Example: https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s -> yt:dQw4w9WgXcQ
  */
 export function normalizeCanonicalSourceId(url?: string | null): string {
   if (!url || !isSafeHttpUrl(url)) return '';
   try {
     const u = parseUrl(url);
     const host = u.hostname.replace(/^www\./, '').toLowerCase();
-
-    if (host === 'study4.com' || host.endsWith('.study4.com')) {
-      const testMatch = u.pathname.match(/\/tests\/(\d+)/i);
-      if (testMatch?.[1]) return `study4:test:${testMatch[1]}`;
-      const partMatch = u.pathname.match(/\/practice\/(\d+)/i);
-      if (partMatch?.[1]) return `study4:practice:${partMatch[1]}`;
-      return `study4:${u.pathname.replace(/\/results\/\d+\/?.*$/, '').slice(0, 120)}`;
-    }
 
     if (host === 'youtube.com' || host === 'm.youtube.com') {
       const v = u.searchParams.get('v');

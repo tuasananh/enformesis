@@ -162,11 +162,11 @@ function computeCharDiff(
 }
 
 /**
- * Grades an IELTS Listening dictation/spelling attempt.
+ * Grades a listening dictation / spelling attempt.
  * Accepts exact match, UK/US spelling variants, and explicit acceptedAnswers (e.g. ["15 May", "May 15"]).
- * Any single typo still marks passed = false (matching strict IELTS Listening rules) and highlights exact errors.
+ * Any typo still marks passed = false and highlights exact character-level errors.
  */
-export function gradeIeltsSpelling(
+export function gradeSpelling(
   typed: string,
   target: string,
   acceptedAnswers: readonly string[] = [],

@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeContextHash,
-  computePairHash,
   computeStudyDay,
   DEFAULT_FSRS_PARAMS,
   extractClozeSurfaceForm,
   extractSurroundingSentence,
   filterDueQueue,
   forgetCard,
-  generateCardsForParaphrase,
   generateCardsForVocab,
-  gradeIeltsSpelling,
+  gradeSpelling,
   normalizeCanonicalSourceId,
   normalizeTermKey,
   previewNextIntervals,
@@ -20,7 +18,6 @@ import {
   StudyCardSchema,
   undoCardReview,
   uuidv7,
-  type ParaphrasePair,
   type VocabEntry,
 } from '../index.js';
 
@@ -40,10 +37,10 @@ describe('UUIDv7 and normalization helpers', () => {
     expect(normalizeTermKey('Detrimental  Effect')).toBe('detrimental effect');
   });
 
-  it('normalizes Study4 and YouTube URLs to canonical source IDs', () => {
-    expect(
-      normalizeCanonicalSourceId('https://study4.com/tests/1234/cambridge-18/results/99812/'),
-    ).toBe('study4:test:1234');
+  it('normalizes web and YouTube URLs to canonical source IDs', () => {
+    expect(normalizeCanonicalSourceId('https://www.example.com/articles/climate/')).toBe(
+      'example.com/articles/climate',
+    );
     expect(normalizeCanonicalSourceId('https://www.youtube.com/watch?v=abc123XYZ&t=120s')).toBe(
       'yt:abc123XYZ',
     );
@@ -56,7 +53,6 @@ describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay',
   const entry: VocabEntry = {
     id: uuidv7(now),
     user_id: 'guest',
-    source_mistake_id: null,
     term: 'mitigate',
     normalized_key: 'mitigate',
     lemma: 'mitigate',
@@ -72,10 +68,10 @@ describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay',
     accepted_answers: [],
     context_sentence: 'Coastal wetlands mitigated the impact of seasonal storms.',
     cloze_surface_form: 'mitigated',
-    source_site: 'study4',
-    source_title: 'Cambridge 18 Test 2',
-    source_canonical_id: 'study4:test:1802',
-    source_url: 'https://study4.com/tests/1802/cam18/',
+    source_site: 'example.com',
+    source_title: 'Climate Adaptation Notes',
+    source_canonical_id: 'example.com/climate',
+    source_url: 'https://example.com/climate',
     media_timestamp_sec: null,
     collocations: ['mitigate the impact', 'mitigate risks'],
     tags: ['environment'],
@@ -149,47 +145,15 @@ describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay',
     expect(tzOffsetMin).toBe(420);
   });
 
-  it('generates 2 directional paraphrase cards and filters dictation in Commute/Quiet mode', () => {
-    const pair: ParaphrasePair = {
-      id: uuidv7(now),
-      user_id: 'guest',
-      source_mistake_id: null,
-      skill: 'reading',
-      passage_phrase: 'detrimental effect',
-      question_phrase: 'harmful impact',
-      pair_hash: computePairHash('detrimental effect', 'harmful impact'),
-      passage_context: 'Noise pollution has a detrimental effect on marine mammals.',
-      question_context: 'Does noise have a harmful impact on sea life?',
-      source_site: 'study4',
-      source_title: 'Cam 18 Test 2',
-      source_canonical_id: 'study4:test:1802',
-      source_url: 'https://study4.com/tests/1802/',
-      note: null,
-      tags: ['tfng'],
-      source_pack_id: null,
-      source_pack_item_id: null,
-      deleted_at: 0,
-      client_updated_at: now,
-      sync_seq: 0,
-    };
-
-    const paraCards = generateCardsForParaphrase(pair, now);
-    expect(paraCards.map((c) => c.card_variant)).toEqual([
-      'passage_to_question',
-      'question_to_passage',
-    ]);
-    for (const c of paraCards) {
-      expect(() => StudyCardSchema.parse(c)).not.toThrow();
-    }
-
-    const allCards = [...generateCardsForVocab(entry, now), ...paraCards];
+  it('filters dictation cards in Quiet mode', () => {
+    const allCards = generateCardsForVocab(entry, now);
     const quietDue = filterDueQueue(allCards, now + 1000, { commuteQuietMode: true });
     expect(quietDue.some((c) => c.card_type === 'dictation')).toBe(false);
-    expect(quietDue.length).toBe(4);
+    expect(quietDue.length).toBe(2);
   });
 });
 
-describe('Cloze masking, IELTS spelling grader, and sentence boundary extraction', () => {
+describe('Cloze masking, spelling grader, and sentence boundary extraction', () => {
   it('masks inflected surface forms accurately', () => {
     const sentence = 'Urban planners mitigated flood risks by restoring wetlands.';
     const surface = extractClozeSurfaceForm(sentence, 'mitigate');
@@ -203,16 +167,16 @@ describe('Cloze masking, IELTS spelling grader, and sentence boundary extraction
   });
 
   it('grades exact, UK/US variants, accepted answers, and typos strictly', () => {
-    expect(gradeIeltsSpelling('itinerary', 'itinerary').passed).toBe(true);
-    expect(gradeIeltsSpelling('color', 'colour')).toMatchObject({
+    expect(gradeSpelling('itinerary', 'itinerary').passed).toBe(true);
+    expect(gradeSpelling('color', 'colour')).toMatchObject({
       status: 'uk_us_match',
       passed: true,
     });
-    expect(gradeIeltsSpelling('May 15', '15 May', ['May 15'])).toMatchObject({
+    expect(gradeSpelling('May 15', '15 May', ['May 15'])).toMatchObject({
       status: 'accepted_variant',
       passed: true,
     });
-    const typo = gradeIeltsSpelling('accomodation', 'accommodation');
+    const typo = gradeSpelling('accomodation', 'accommodation');
     expect(typo.passed).toBe(false);
     expect(typo.status).toBe('close');
     expect(typo.distance).toBe(1);

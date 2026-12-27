@@ -1,5 +1,5 @@
 import { uuidv7 } from './id.js';
-import type { ParaphrasePair, StudyCard, VocabEntry } from './schemas.js';
+import type { StudyCard, VocabEntry } from './schemas.js';
 
 function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -102,7 +102,7 @@ export function renderClozeSentence(
 function makeBaseCard(
   userId: string,
   nowMs: number,
-): Omit<StudyCard, 'id' | 'entry_id' | 'paraphrase_id' | 'card_type' | 'card_variant'> {
+): Omit<StudyCard, 'id' | 'entry_id' | 'card_type'> {
   return {
     user_id: userId,
     fsrs_state: 0,
@@ -125,10 +125,10 @@ function makeBaseCard(
 }
 
 /**
- * Auto-generates up to 3 IELTS-native cards from a single saved VocabEntry:
+ * Auto-generates up to 3 review cards from a single saved VocabEntry:
  * 1. Classic Recognition (always)
  * 2. Context Cloze (when context_sentence contains a maskable surface form)
- * 3. Listening Dictation & Spelling (always for English terms <= 60 chars)
+ * 3. Listening Dictation & Spelling (always for terms <= 60 chars)
  */
 export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.now()): StudyCard[] {
   const base = makeBaseCard(entry.user_id, nowMs);
@@ -137,9 +137,7 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
       ...base,
       id: uuidv7(nowMs),
       entry_id: entry.id,
-      paraphrase_id: null,
       card_type: 'classic',
-      card_variant: 'default',
     },
   ];
 
@@ -151,9 +149,7 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
       ...base,
       id: uuidv7(nowMs),
       entry_id: entry.id,
-      paraphrase_id: null,
       card_type: 'cloze',
-      card_variant: 'default',
     });
   }
 
@@ -162,42 +158,11 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
       ...base,
       id: uuidv7(nowMs),
       entry_id: entry.id,
-      paraphrase_id: null,
       card_type: 'dictation',
-      card_variant: 'default',
     });
   }
 
   return cards;
-}
-
-/**
- * Generates 2 directional IELTS paraphrase cards per ParaphrasePair so each recall
- * direction tracks independent FSRS stability and difficulty.
- */
-export function generateCardsForParaphrase(
-  pair: ParaphrasePair,
-  nowMs: number = Date.now(),
-): StudyCard[] {
-  const base = makeBaseCard(pair.user_id, nowMs);
-  return [
-    {
-      ...base,
-      id: uuidv7(nowMs),
-      entry_id: null,
-      paraphrase_id: pair.id,
-      card_type: 'paraphrase',
-      card_variant: 'passage_to_question',
-    },
-    {
-      ...base,
-      id: uuidv7(nowMs),
-      entry_id: null,
-      paraphrase_id: pair.id,
-      card_type: 'paraphrase',
-      card_variant: 'question_to_passage',
-    },
-  ];
 }
 
 export interface DueQueueFilterOptions {

@@ -1,38 +1,8 @@
 import { z } from 'zod';
 import { isSafeHttpUrl } from './id.js';
 
-export const SKILL_VALUES = ['listening', 'reading', 'writing', 'speaking'] as const;
-export type Skill = (typeof SKILL_VALUES)[number];
-
-export const QUESTION_TYPE_VALUES = [
-  'tfng',
-  'ynng',
-  'matching_headings',
-  'matching_info',
-  'matching_features',
-  'matching_sentence_endings',
-  'summary_completion',
-  'sentence_completion',
-  'form_note_table_completion',
-  'diagram_map_label',
-  'mcq_single',
-  'mcq_multi',
-  'short_answer',
-  'listening_spelling',
-  'distractor_trap',
-  'other',
-] as const;
-export type QuestionType = (typeof QUESTION_TYPE_VALUES)[number];
-
-export const CARD_TYPE_VALUES = ['classic', 'cloze', 'paraphrase', 'dictation'] as const;
+export const CARD_TYPE_VALUES = ['classic', 'cloze', 'dictation'] as const;
 export type CardType = (typeof CARD_TYPE_VALUES)[number];
-
-export const CARD_VARIANT_VALUES = [
-  'default',
-  'passage_to_question',
-  'question_to_passage',
-] as const;
-export type CardVariant = (typeof CARD_VARIANT_VALUES)[number];
 
 export const PLAN_TIER_VALUES = ['free', 'sprint_v2'] as const;
 export type PlanTier = (typeof PLAN_TIER_VALUES)[number];
@@ -98,36 +68,9 @@ export const SyncedUserSettingsSchema = z.object({
 });
 export type SyncedUserSettings = z.infer<typeof SyncedUserSettingsSchema>;
 
-export const MistakeEntrySchema = z.object({
-  id: z.string().uuid(),
-  user_id: z.string().min(1).max(64),
-  skill: z.enum(SKILL_VALUES),
-  question_type: z.enum(QUESTION_TYPE_VALUES),
-  raw_question_type: z.string().max(80).nullable().default(null),
-  question_ref: z.string().max(40).nullable().default(null),
-  prompt_snippet: z.string().min(1).max(800),
-  user_answer: z.string().max(300).nullable().default(null),
-  correct_answer: z.string().max(300),
-  accepted_answers: AcceptedAnswersSchema,
-  trap_note: z.string().max(1000).nullable().default(null),
-  audio_ref: z.string().max(256).nullable().default(null),
-  media_timestamp_sec: z.number().int().min(0).nullable().default(null),
-  source_site: z.string().max(64).default(''),
-  source_title: z.string().max(250).default(''),
-  source_canonical_id: z.string().max(160).default(''),
-  source_url: NullableHttpUrlSchema,
-  tags: TagsSchema,
-  resolved_at: z.number().int().min(0).default(0),
-  deleted_at: z.number().int().min(0).default(0),
-  client_updated_at: z.number().int().min(0),
-  sync_seq: z.number().int().min(0).default(0),
-});
-export type MistakeEntry = z.infer<typeof MistakeEntrySchema>;
-
 export const VocabEntrySchema = z.object({
   id: z.string().uuid(),
   user_id: z.string().min(1).max(64),
-  source_mistake_id: z.string().uuid().nullable().default(null),
   term: z.string().min(1).max(120),
   normalized_key: z.string().min(1).max(120),
   lemma: z.string().max(120).nullable().default(null),
@@ -158,38 +101,12 @@ export const VocabEntrySchema = z.object({
 });
 export type VocabEntry = z.infer<typeof VocabEntrySchema>;
 
-export const ParaphrasePairSchema = z.object({
-  id: z.string().uuid(),
-  user_id: z.string().min(1).max(64),
-  source_mistake_id: z.string().uuid().nullable().default(null),
-  skill: z.enum(['listening', 'reading']).default('reading'),
-  passage_phrase: z.string().min(1).max(300),
-  question_phrase: z.string().min(1).max(300),
-  pair_hash: z.string().min(1).max(64),
-  passage_context: z.string().max(600).default(''),
-  question_context: z.string().max(600).default(''),
-  source_site: z.string().max(64).default(''),
-  source_title: z.string().max(250).default(''),
-  source_canonical_id: z.string().max(160).default(''),
-  source_url: NullableHttpUrlSchema,
-  note: z.string().max(1000).nullable().default(null),
-  tags: TagsSchema,
-  source_pack_id: z.string().max(64).nullable().default(null),
-  source_pack_item_id: z.string().max(64).nullable().default(null),
-  deleted_at: z.number().int().min(0).default(0),
-  client_updated_at: z.number().int().min(0),
-  sync_seq: z.number().int().min(0).default(0),
-});
-export type ParaphrasePair = z.infer<typeof ParaphrasePairSchema>;
-
 export const StudyCardSchema = z
   .object({
     id: z.string().uuid(),
     user_id: z.string().min(1).max(64),
-    entry_id: z.string().uuid().nullable().default(null),
-    paraphrase_id: z.string().uuid().nullable().default(null),
+    entry_id: z.string().uuid(),
     card_type: z.enum(CARD_TYPE_VALUES),
-    card_variant: z.enum(CARD_VARIANT_VALUES).default('default'),
     fsrs_state: z.number().int().min(0).max(3).default(0),
     fsrs_stability: z.number().min(0).default(0),
     fsrs_difficulty: z.number().min(0).default(0),
@@ -208,22 +125,6 @@ export const StudyCardSchema = z
     sync_seq: z.number().int().min(0).default(0),
   })
   .superRefine((c, ctx) => {
-    const isVocabCard =
-      (c.card_type === 'classic' || c.card_type === 'cloze' || c.card_type === 'dictation') &&
-      c.card_variant === 'default' &&
-      c.entry_id !== null &&
-      c.paraphrase_id === null;
-    const isParaCard =
-      c.card_type === 'paraphrase' &&
-      (c.card_variant === 'passage_to_question' || c.card_variant === 'question_to_passage') &&
-      c.paraphrase_id !== null &&
-      c.entry_id === null;
-    if (!isVocabCard && !isParaCard) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Card parent/type/variant XOR invariant violated',
-      });
-    }
     if (c.fsrs_state === 0 && c.fsrs_last_review_at !== null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -315,18 +216,8 @@ export const SyncMutationSchema = z.discriminatedUnion('entity_type', [
   }),
   z.object({
     mutation_id: z.string().min(1).max(64),
-    entity_type: z.literal('mistake'),
-    payload: MistakeEntrySchema,
-  }),
-  z.object({
-    mutation_id: z.string().min(1).max(64),
     entity_type: z.literal('vocab_entry'),
     payload: VocabEntrySchema,
-  }),
-  z.object({
-    mutation_id: z.string().min(1).max(64),
-    entity_type: z.literal('paraphrase_pair'),
-    payload: ParaphrasePairSchema,
   }),
   z.object({
     mutation_id: z.string().min(1).max(64),
@@ -355,8 +246,6 @@ export const SyncPushResponseSchema = z.object({
   idRemap: z.record(z.string(), z.string()),
   conflicts: z.object({
     vocab_entries: z.array(VocabEntrySchema).default([]),
-    paraphrase_pairs: z.array(ParaphrasePairSchema).default([]),
-    mistakes: z.array(MistakeEntrySchema).default([]),
     cards: z.array(StudyCardSchema).default([]),
   }),
 });
@@ -373,9 +262,7 @@ export const SyncPullResponseSchema = z.object({
   settings: SyncedUserSettingsSchema.nullable(),
   planTier: z.enum(PLAN_TIER_VALUES),
   changes: z.object({
-    mistakes: z.array(MistakeEntrySchema),
     vocab_entries: z.array(VocabEntrySchema),
-    paraphrase_pairs: z.array(ParaphrasePairSchema),
     cards: z.array(StudyCardSchema),
     review_logs: z.array(ReviewLogSchema),
   }),
@@ -384,9 +271,7 @@ export type SyncPullResponse = z.infer<typeof SyncPullResponseSchema>;
 
 export const MigrateGuestRequestSchema = z.object({
   migrationId: z.string().min(1).max(64),
-  mistakes: z.array(MistakeEntrySchema).max(500).default([]),
   vocab_entries: z.array(VocabEntrySchema).max(500).default([]),
-  paraphrase_pairs: z.array(ParaphrasePairSchema).max(500).default([]),
   cards: z.array(StudyCardSchema).max(2000).default([]),
   review_logs: z.array(ReviewLogSchema).max(5000).default([]),
 });
@@ -396,32 +281,16 @@ export const MigrateGuestResponseSchema = z.object({
   headSeq: z.number().int(),
   idRemap: z.record(z.string(), z.string()),
   mergedCounts: z.object({
-    mistakes: z.number().int(),
     vocab_entries: z.number().int(),
-    paraphrase_pairs: z.number().int(),
     cards: z.number().int(),
     review_logs: z.number().int(),
   }),
 });
 export type MigrateGuestResponse = z.infer<typeof MigrateGuestResponseSchema>;
 
-export const CaptureRequestSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('vocab'),
-    entry: VocabEntrySchema,
-    cards: z.array(StudyCardSchema).min(1).max(4),
-  }),
-  z.object({
-    kind: z.literal('paraphrase'),
-    pair: ParaphrasePairSchema,
-    cards: z.array(StudyCardSchema).min(1).max(2),
-  }),
-  z.object({
-    kind: z.literal('mistake'),
-    mistake: MistakeEntrySchema,
-    vocab_entry: VocabEntrySchema.optional(),
-    paraphrase_pair: ParaphrasePairSchema.optional(),
-    cards: z.array(StudyCardSchema).max(4).default([]),
-  }),
-]);
+export const CaptureRequestSchema = z.object({
+  kind: z.literal('vocab'),
+  entry: VocabEntrySchema,
+  cards: z.array(StudyCardSchema).min(1).max(4),
+});
 export type CaptureRequest = z.infer<typeof CaptureRequestSchema>;
