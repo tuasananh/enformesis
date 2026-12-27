@@ -194,36 +194,6 @@ export const POPOVER_CSS = `
     font-size: 12px;
     line-height: 1.4;
   }
-  .enf-pin-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 10px;
-    background: #FFFBEB;
-    border: 1px solid #FDE68A;
-    color: #92400E;
-    font-size: 11.5px;
-  }
-  .enf-pin-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-  }
-  .enf-pin-cancel {
-    flex-shrink: 0;
-    border: 1px solid #FCD34D;
-    background: #FFFFFF;
-    color: #92400E;
-    border-radius: 999px;
-    padding: 2px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .enf-pin-cancel:hover { background: #FEF3C7; }
   .enf-actions {
     flex-shrink: 0;
     display: flex; gap: 6px; padding: 10px 14px;

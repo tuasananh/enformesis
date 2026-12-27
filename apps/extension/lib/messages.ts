@@ -1,4 +1,4 @@
-import type { EnrichResponse, LookupResponse, QuestionType, Skill } from '@enformesis/shared';
+import type { EnrichResponse, LookupResponse } from '@enformesis/shared';
 import type { FocusModeState, FocusScope } from './focusMode';
 import type { ExtensionAuthState, ExtensionSettings } from './storage';
 
@@ -19,32 +19,6 @@ export type ExtMessage =
       sourceUrl: string;
       mediaTimestampSec?: number | null;
       tags?: string[];
-    }
-  | {
-      type: 'CAPTURE_PARAPHRASE';
-      passagePhrase: string;
-      questionPhrase: string;
-      passageContext: string;
-      questionContext: string;
-      skill?: 'listening' | 'reading';
-      sourceSite: string;
-      sourceTitle: string;
-      sourceUrl: string;
-      note?: string | null;
-    }
-  | {
-      type: 'CAPTURE_MISTAKE';
-      skill: Skill;
-      questionType: QuestionType;
-      questionRef?: string | null;
-      promptSnippet: string;
-      userAnswer?: string | null;
-      correctAnswer: string;
-      trapNote?: string | null;
-      sourceSite: string;
-      sourceTitle: string;
-      sourceUrl: string;
-      alsoCreateVocabCard?: boolean;
     }
   | { type: 'PAIR_EXCHANGE'; pairCode: string }
   | { type: 'FLUSH_PENDING_CAPTURES' }

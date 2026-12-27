@@ -6,7 +6,7 @@ import {
   tokenizeDefinitionText,
   type LookupFrame,
 } from './popoverHistory';
-import type { ExtensionSettings, PendingParaphrasePin } from './storage';
+import type { ExtensionSettings } from './storage';
 
 interface ShadowWithSelection extends ShadowRoot {
   getSelection?: () => Selection | null;
@@ -216,16 +216,14 @@ export interface RenderBodyOptions {
   stack: LookupFrame[];
   settings: ExtensionSettings;
   shadow: ShadowRoot;
-  currentPin: PendingParaphrasePin | null;
   thinkingMeta: Map<number, { startedAt: number; verb: string }>;
   canClickNow: () => boolean;
   onPlayAudio: (audioBtn: HTMLButtonElement, accentLabel: string) => void;
   onDrillWord: (word: string, contextSentence: string) => void;
-  onCancelPin: () => void;
 }
 
 export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null {
-  const { body, frame, stack, settings, shadow, currentPin, thinkingMeta, canClickNow } = opts;
+  const { body, frame, stack, settings, shadow, thinkingMeta, canClickNow } = opts;
   let thinkingCleanup: (() => void) | null = null;
   body.replaceChildren();
 
@@ -363,21 +361,6 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
     };
   } else if (frame.aiState === 'done' && frame.aiResult) {
     body.appendChild(renderAiBox(frame.aiResult, shadow, canClickNow, opts.onDrillWord));
-  }
-
-  if (currentPin) {
-    const bar = document.createElement('div');
-    bar.className = 'enf-pin-bar';
-    const label = document.createElement('span');
-    label.className = 'enf-pin-text';
-    label.textContent = `📌 Pinned: “${currentPin.phrase}”`;
-    const cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button';
-    cancelBtn.className = 'enf-pin-cancel';
-    cancelBtn.textContent = '✕ Cancel';
-    cancelBtn.onclick = opts.onCancelPin;
-    bar.append(label, cancelBtn);
-    body.appendChild(bar);
   }
 
   if (frame.errorMessage) {

@@ -1,10 +1,6 @@
 import type { EnrichResponse, LookupResponse } from '@enformesis/shared';
 import { apiFetchAuthed } from '../lib/apiClient';
-import {
-  handleCaptureMistake,
-  handleCaptureParaphrase,
-  handleCaptureVocab,
-} from '../lib/captureHandlers';
+import { handleCaptureVocab } from '../lib/captureHandlers';
 import { FLUSH_ALARM_NAME, flushLocalFallbackCaptures } from '../lib/captureQueue';
 import {
   endFocusMode,
@@ -191,10 +187,6 @@ export async function dispatchExtMessage(
       return handleEnrich(message.term, message.contextSentence);
     case 'CAPTURE_VOCAB':
       return handleCaptureVocab(message);
-    case 'CAPTURE_PARAPHRASE':
-      return handleCaptureParaphrase(message);
-    case 'CAPTURE_MISTAKE':
-      return handleCaptureMistake(message);
     case 'PAIR_EXCHANGE':
       return handlePairExchange(message.pairCode);
     case 'FLUSH_PENDING_CAPTURES': {

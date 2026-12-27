@@ -22,12 +22,7 @@ import {
   renderPopoverHead,
 } from './popoverRender';
 import { POPOVER_CSS } from './popoverStyles';
-import {
-  readParaphrasePin,
-  readSettings,
-  writeParaphrasePin,
-  type PendingParaphrasePin,
-} from './storage';
+import { readSettings } from './storage';
 
 const HOST_ID = 'enformesis-popover-host';
 const NAV_CLICK_COOLDOWN_MS = 320;
@@ -60,14 +55,9 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
-function isSameAsPinned(pin: PendingParaphrasePin | null, term: string): boolean {
-  return pin !== null && pin.phrase.trim().toLowerCase() === term.trim().toLowerCase();
-}
-
 export async function openLookupPopover(payload: PopoverTriggerPayload) {
   closePopover();
   const settings = await readSettings();
-  let currentPin: PendingParaphrasePin | null = await readParaphrasePin();
 
   const rootSource = {
     sourceSite: payload.sourceSite || window.location.hostname.replace(/^www\./, ''),
@@ -209,18 +199,6 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     document.removeEventListener('keydown', handleKeyDown);
   };
 
-  const clearPin = async (showMessage: boolean) => {
-    await writeParaphrasePin(null);
-    currentPin = null;
-    if (closed) return;
-    if (showMessage) {
-      const current = getCurrentFrame();
-      current.errorMessage = null;
-      current.statusMessage = 'Unpinned phrase.';
-    }
-    renderCurrentFrame();
-  };
-
   const runAiEnrichment = async (frame: LookupFrame) => {
     hasUserInteracted = true;
     if (!frame.contextSentence) {
@@ -292,55 +270,6 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     if (getCurrentFrame().id === frame.id) renderCurrentFrame();
   };
 
-  const handlePair = async (frame: LookupFrame) => {
-    hasUserInteracted = true;
-    if (!currentPin) {
-      const nextPin: PendingParaphrasePin = {
-        phrase: frame.term,
-        context: frame.contextSentence,
-        sourceTitle: rootSource.sourceTitle,
-        sourceUrl: rootSource.sourceUrl,
-        pinnedAt: Date.now(),
-      };
-      await writeParaphrasePin(nextPin);
-      if (closed) return;
-      currentPin = nextPin;
-      frame.errorMessage = null;
-      frame.statusMessage = `Pinned “${frame.term}” — now select a matching phrase, or click Unpin.`;
-      renderCurrentFrame();
-      return;
-    }
-
-    if (isSameAsPinned(currentPin, frame.term)) {
-      await clearPin(true);
-      return;
-    }
-
-    const res = (await chrome.runtime.sendMessage({
-      type: 'CAPTURE_PARAPHRASE',
-      passagePhrase: currentPin.phrase,
-      questionPhrase: frame.term,
-      passageContext: currentPin.context,
-      questionContext: frame.contextSentence,
-      skill: 'reading',
-      sourceSite: rootSource.sourceSite,
-      sourceTitle: rootSource.sourceTitle,
-      sourceUrl: rootSource.sourceUrl,
-    })) as CaptureMessageResponse;
-    if (closed) return;
-
-    if (res?.ok) {
-      await clearPin(false);
-      frame.errorMessage = null;
-      frame.statusMessage = res.message;
-      renderCurrentFrame();
-    } else {
-      frame.statusMessage = null;
-      frame.errorMessage = res?.error || "Couldn't save pair";
-      renderCurrentFrame();
-    }
-  };
-
   const renderCurrentFrame = () => {
     if (closed) return;
     stopThinkingUi();
@@ -358,7 +287,6 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       stack,
       settings,
       shadow,
-      currentPin,
       thinkingMeta,
       canClickNow,
       onPlayAudio: (audioBtn, accentLabel) => {
@@ -376,7 +304,6 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
         });
       },
       onDrillWord: drillIntoWord,
-      onCancelPin: () => void clearPin(true),
     });
 
     actions.replaceChildren();
@@ -393,25 +320,10 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     aiBtn.textContent =
       frame.aiState === 'loading' ? '✦ Thinking' : frame.aiState === 'done' ? '✨ Done' : '✨ AI';
     aiBtn.disabled = frame.aiState !== 'idle';
-    aiBtn.title = 'Get contextual IELTS meaning & paraphrases';
+    aiBtn.title = 'Get contextual meaning & synonyms';
     aiBtn.onclick = () => void runAiEnrichment(frame);
 
-    const paraBtn = document.createElement('button');
-    paraBtn.type = 'button';
-    paraBtn.className = 'enf-btn enf-btn-sec';
-    if (!currentPin) {
-      paraBtn.textContent = '📌 Pair';
-      paraBtn.title = 'Pin this phrase to pair it with a matching paraphrase';
-    } else if (isSameAsPinned(currentPin, frame.term)) {
-      paraBtn.textContent = '✕ Unpin';
-      paraBtn.title = 'Cancel pinned phrase';
-    } else {
-      paraBtn.textContent = '🔗 Link Pair';
-      paraBtn.title = `Link with pinned “${currentPin.phrase}”`;
-    }
-    paraBtn.onclick = () => void handlePair(frame);
-
-    actions.append(saveBtn, aiBtn, paraBtn);
+    actions.append(saveBtn, aiBtn);
     positioner.update(!hasUserInteracted);
   };
 

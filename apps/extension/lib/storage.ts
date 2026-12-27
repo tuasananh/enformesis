@@ -19,14 +19,6 @@ export interface ExtensionAuthState {
   } | null;
 }
 
-export interface PendingParaphrasePin {
-  phrase: string;
-  context: string;
-  sourceTitle: string;
-  sourceUrl: string;
-  pinnedAt: number;
-}
-
 // Direct `import.meta.env.VITE_*` references are statically replaced at build time by Vite/WXT.
 // Never check `typeof import.meta` in MV3 service workers, as Rollup polyfills `import.meta.url`
 // using `document.baseURI` (which throws ReferenceError in ServiceWorkerGlobalScope).
@@ -45,7 +37,6 @@ export const DEFAULT_EXT_SETTINGS: ExtensionSettings = {
 const KEYS = {
   settings: 'enformesis_settings',
   auth: 'enformesis_auth',
-  pin: 'enformesis_paraphrase_pin',
   localCaptures: 'enformesis_local_captures',
 } as const;
 
@@ -101,19 +92,6 @@ export async function writeAuth(auth: ExtensionAuthState): Promise<void> {
 
 export async function clearAuth(): Promise<void> {
   await chrome.storage.local.remove(KEYS.auth);
-}
-
-export async function readParaphrasePin(): Promise<PendingParaphrasePin | null> {
-  const res = await chrome.storage.local.get(KEYS.pin);
-  return (res[KEYS.pin] as PendingParaphrasePin | undefined) ?? null;
-}
-
-export async function writeParaphrasePin(pin: PendingParaphrasePin | null): Promise<void> {
-  if (!pin) {
-    await chrome.storage.local.remove(KEYS.pin);
-  } else {
-    await chrome.storage.local.set({ [KEYS.pin]: pin });
-  }
 }
 
 export interface StoredFallbackCapture {

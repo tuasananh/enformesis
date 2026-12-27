@@ -19,11 +19,9 @@ import {
   countLocalFallbackCaptures,
   DEFAULT_EXT_SETTINGS,
   readAuth,
-  readParaphrasePin,
   readSettings,
   removeLocalFallbackCapturesByIds,
   writeAuth,
-  writeParaphrasePin,
   writeSettings,
 } from '../storage';
 
@@ -48,31 +46,18 @@ describe('Enformesis Extension storage and background messaging', () => {
     expect(await readSettings()).toEqual(updated);
   });
 
-  it('persists and clears auth state and paraphrase pins', async () => {
+  it('persists and clears auth state', async () => {
     expect(await readAuth()).toEqual({ accessToken: null, refreshToken: null, user: null });
 
     await writeAuth({
       accessToken: 'acc-1',
       refreshToken: 'ref-1',
-      user: { id: 'u1', email: 'ielts@example.com', display_name: 'Learner' },
+      user: { id: 'u1', email: 'learner@example.com', display_name: 'Learner' },
     });
-    expect((await readAuth()).user?.email).toBe('ielts@example.com');
+    expect((await readAuth()).user?.email).toBe('learner@example.com');
 
     await clearAuth();
     expect(await readAuth()).toEqual({ accessToken: null, refreshToken: null, user: null });
-
-    expect(await readParaphrasePin()).toBeNull();
-    await writeParaphrasePin({
-      phrase: 'detrimental effect',
-      context: 'Pollution has a detrimental effect on coastal ecosystems.',
-      sourceTitle: 'Cambridge 18 Test 2',
-      sourceUrl: 'https://study4.com/tests/123',
-      pinnedAt: 1_700_000_000_000,
-    });
-    expect((await readParaphrasePin())?.phrase).toBe('detrimental effect');
-
-    await writeParaphrasePin(null);
-    expect(await readParaphrasePin()).toBeNull();
   });
 
   it('bounds local fallback capture buffer at 200 items', async () => {
@@ -148,9 +133,9 @@ describe('Enformesis Extension storage and background messaging', () => {
       term: 'ubiquitous',
       lookup: lookup.ok ? lookup.data : null,
       contextSentence: 'Smartphones have become ubiquitous in classrooms.',
-      sourceSite: 'study4.com',
-      sourceTitle: 'Cambridge 18',
-      sourceUrl: 'https://study4.com/tests/18',
+      sourceSite: 'example.com',
+      sourceTitle: 'Classroom Tech Article',
+      sourceUrl: 'https://example.com/articles/18',
     })) as CaptureMessageResponse;
     expect(capture).toMatchObject({ ok: true, synced: false });
     expect(capture.ok ? capture.cardCount : 0).toBeGreaterThanOrEqual(2);
@@ -164,9 +149,9 @@ describe('Enformesis Extension storage and background messaging', () => {
       term: 'mitigate',
       lookup: null,
       contextSentence: 'Wetlands mitigate coastal flooding.',
-      sourceSite: 'study4.com',
-      sourceTitle: 'Cam 17',
-      sourceUrl: 'https://study4.com/tests/17',
+      sourceSite: 'example.com',
+      sourceTitle: 'Wetlands Article',
+      sourceUrl: 'https://example.com/articles/17',
     })) as CaptureMessageResponse;
     expect(offlineCap).toMatchObject({ ok: true, synced: false });
 
@@ -181,7 +166,7 @@ describe('Enformesis Extension storage and background messaging', () => {
           JSON.stringify({
             access_token: 'acc-paired',
             refresh_token: 'ref-paired',
-            user: { id: 'real-u1', email: 'ielts@example.com', display_name: 'IELTS Learner' },
+            user: { id: 'real-u1', email: 'learner@example.com', display_name: 'Learner' },
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
@@ -217,14 +202,13 @@ describe('Enformesis Extension storage and background messaging', () => {
     // Queue another capture while server returns 503 -> stays queued until retry succeeds
     fetchMock.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
     const failedLive = (await dispatchExtMessage({
-      type: 'CAPTURE_PARAPHRASE',
-      passagePhrase: 'detrimental effect',
-      questionPhrase: 'harmful impact',
-      passageContext: 'Noise has a detrimental effect.',
-      questionContext: 'Noise causes a harmful impact.',
-      sourceSite: 'study4.com',
-      sourceTitle: 'Cam 18',
-      sourceUrl: 'https://study4.com/tests/18',
+      type: 'CAPTURE_VOCAB',
+      term: 'detrimental',
+      lookup: null,
+      contextSentence: 'Noise has a detrimental effect.',
+      sourceSite: 'example.com',
+      sourceTitle: 'Noise Study',
+      sourceUrl: 'https://example.com/articles/18',
     })) as CaptureMessageResponse;
     expect(failedLive.ok).toBe(false);
     expect(await countLocalFallbackCaptures()).toBe(1);
@@ -238,13 +222,10 @@ describe('Enformesis Extension storage and background messaging', () => {
 
     // Next flush succeeds and drains queue
     fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ ok: true, kind: 'paraphrase', id: 'p1', headSeq: 2, idRemap: {} }),
-        {
-          status: 201,
-          headers: { 'content-type': 'application/json' },
-        },
-      ),
+      new Response(JSON.stringify({ ok: true, kind: 'vocab', id: 'v2', headSeq: 2, idRemap: {} }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      }),
     );
     const okFlush = (await dispatchExtMessage({
       type: 'FLUSH_PENDING_CAPTURES',
@@ -319,18 +300,18 @@ describe('Enformesis Extension storage and background messaging', () => {
         term: 'detrimental',
         lookup: null,
         contextSentence: '',
-        sourceSite: 'study4.com',
-        sourceTitle: 'Cam 18',
-        sourceUrl: 'https://study4.com/tests/1',
+        sourceSite: 'example.com',
+        sourceTitle: 'Practice Reading',
+        sourceUrl: 'https://example.com/articles/1',
       }),
       dispatchExtMessage({
         type: 'CAPTURE_VOCAB',
         term: 'ubiquitous',
         lookup: null,
         contextSentence: '',
-        sourceSite: 'study4.com',
-        sourceTitle: 'Cam 18',
-        sourceUrl: 'https://study4.com/tests/2',
+        sourceSite: 'example.com',
+        sourceTitle: 'Practice Reading',
+        sourceUrl: 'https://example.com/articles/2',
       }),
     ])) as [CaptureMessageResponse, CaptureMessageResponse];
 

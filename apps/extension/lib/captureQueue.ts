@@ -28,10 +28,6 @@ function rewriteCaptureUserId(payload: unknown, userId: string): unknown {
   if (!isRecord(payload)) return payload;
   const next: Record<string, unknown> = { ...payload };
   if ('entry' in next) next.entry = patchUserId(next.entry, userId);
-  if ('pair' in next) next.pair = patchUserId(next.pair, userId);
-  if ('mistake' in next) next.mistake = patchUserId(next.mistake, userId);
-  if ('vocab_entry' in next) next.vocab_entry = patchUserId(next.vocab_entry, userId);
-  if ('paraphrase_pair' in next) next.paraphrase_pair = patchUserId(next.paraphrase_pair, userId);
   if (Array.isArray(next.cards)) {
     next.cards = next.cards.map((card) => patchUserId(card, userId));
   }
@@ -39,13 +35,8 @@ function rewriteCaptureUserId(payload: unknown, userId: string): unknown {
 }
 
 function resolveIdempotencyKey(payload: unknown, fallbackId: string): string {
-  if (isRecord(payload)) {
-    const candidates = [payload.entry, payload.pair, payload.mistake];
-    for (const c of candidates) {
-      if (isRecord(c) && typeof c.id === 'string' && c.id.length > 0) {
-        return c.id;
-      }
-    }
+  if (isRecord(payload) && isRecord(payload.entry) && typeof payload.entry.id === 'string') {
+    if (payload.entry.id.length > 0) return payload.entry.id;
   }
   return fallbackId;
 }

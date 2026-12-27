@@ -10,12 +10,9 @@ import type {
 } from '../../lib/messages';
 import {
   DEFAULT_EXT_SETTINGS,
-  readParaphrasePin,
-  writeParaphrasePin,
   writeSettings,
   type ExtensionAuthState,
   type ExtensionSettings,
-  type PendingParaphrasePin,
 } from '../../lib/storage';
 import { FocusModeCard } from './FocusModeCard';
 
@@ -30,7 +27,6 @@ export function PopupApp() {
   const [currentTabId, setCurrentTabId] = useState<number | null>(null);
   const [apiOriginDraft, setApiOriginDraft] = useState(DEFAULT_EXT_SETTINGS.apiOrigin);
   const [pendingCaptures, setPendingCaptures] = useState(0);
-  const [pinnedPhrase, setPinnedPhrase] = useState<PendingParaphrasePin | null>(null);
   const [pairCode, setPairCode] = useState('');
   const [quickWord, setQuickWord] = useState('');
   const [busyAction, setBusyAction] = useState<'pair' | 'flush' | 'add' | null>(null);
@@ -38,12 +34,11 @@ export function PopupApp() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadStatus = async () => {
-    const [tabs, res, pin] = await Promise.all([
+    const [tabs, res] = await Promise.all([
       chrome.tabs?.query
         ? chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])
         : Promise.resolve([]),
       chrome.runtime.sendMessage({ type: 'GET_STATUS' }) as Promise<StatusResponse>,
-      readParaphrasePin(),
     ]);
     const activeTabId = typeof tabs[0]?.id === 'number' ? tabs[0].id : null;
     setCurrentTabId(activeTabId);
@@ -54,7 +49,6 @@ export function PopupApp() {
       setApiOriginDraft(res.settings.apiOrigin);
       setPendingCaptures(res.pendingCaptures ?? 0);
     }
-    setPinnedPhrase(pin);
   };
 
   useEffect(() => {
@@ -64,8 +58,7 @@ export function PopupApp() {
         ? chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])
         : Promise.resolve([]),
       chrome.runtime.sendMessage({ type: 'GET_STATUS' }),
-      readParaphrasePin(),
-    ]).then(([tabs, res, pin]) => {
+    ]).then(([tabs, res]) => {
       const typed = res as StatusResponse | undefined;
       if (!cancelled) {
         const activeTabId = typeof tabs[0]?.id === 'number' ? tabs[0].id : null;
@@ -77,7 +70,6 @@ export function PopupApp() {
           setApiOriginDraft(typed.settings.apiOrigin);
           setPendingCaptures(typed.pendingCaptures ?? 0);
         }
-        setPinnedPhrase(pin);
       }
     });
     return () => {
@@ -218,7 +210,7 @@ export function PopupApp() {
           <div className="logo">E</div>
           <div>
             <div className="title">Enformesis</div>
-            <div className="sub">IELTS Study Companion</div>
+            <div className="sub">Smart Vocabulary Companion</div>
           </div>
         </div>
         <button
@@ -299,35 +291,6 @@ export function PopupApp() {
         onStatus={setStatusMsg}
         onError={setErrorMsg}
       />
-
-      {/* Active Paraphrase Pin */}
-      {pinnedPhrase && (
-        <div className="box">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 12 }}>📌 Pinned for Paraphrase Pair</div>
-              <div
-                className="sub"
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              >
-                “{pinnedPhrase.phrase}”
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sec"
-              onClick={() => {
-                void writeParaphrasePin(null).then(() => {
-                  setPinnedPhrase(null);
-                  setStatusMsg('Cleared pinned paraphrase phrase.');
-                });
-              }}
-            >
-              Unpin
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Pending Offline Captures */}
       {pendingCaptures > 0 && (
