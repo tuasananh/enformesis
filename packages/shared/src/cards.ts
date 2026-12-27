@@ -29,30 +29,63 @@ function buildInflectionCandidates(word: string): string[] {
       forms.add(`${lower.slice(0, -1)}ied`);
     }
     if (lower.endsWith('ed') && lower.length > 3) {
-      forms.add(lower.slice(0, -2));
+      const stem = lower.slice(0, -2);
+      forms.add(stem);
       forms.add(lower.slice(0, -1));
+      if (
+        stem.length >= 3 &&
+        stem.at(-1) === stem.at(-2) &&
+        /[bcdfghjklmnpqrstvwxz]/.test(stem.at(-1) ?? '')
+      ) {
+        forms.add(stem.slice(0, -1));
+      }
     }
     if (lower.endsWith('ing') && lower.length > 4) {
-      forms.add(lower.slice(0, -3));
-      forms.add(`${lower.slice(0, -3)}e`);
+      const stem = lower.slice(0, -3);
+      forms.add(stem);
+      forms.add(`${stem}e`);
+      if (
+        stem.length >= 3 &&
+        stem.at(-1) === stem.at(-2) &&
+        /[bcdfghjklmnpqrstvwxz]/.test(stem.at(-1) ?? '')
+      ) {
+        forms.add(stem.slice(0, -1));
+      }
     }
     if (lower.endsWith('s') && lower.length > 3) {
       forms.add(lower.slice(0, -1));
+    }
+    if (lower.length >= 3 && /[bcdfghjklmnpqrstvwxz]$/.test(lower)) {
+      const lastChar = lower.at(-1) ?? '';
+      forms.add(`${lower}${lastChar}ed`);
+      forms.add(`${lower}${lastChar}ing`);
     }
   }
   return Array.from(forms).sort((a, b) => b.length - a.length);
 }
 
 /**
- * Finds the exact surface substring inside `contextSentence` matching `term` or `lemma`.
+ * Finds the exact surface substring inside `contextSentence` matching `preferredSurfaceForm`,
+ * `term`, or `lemma` (checking `preferredSurfaceForm` first so irregular inflections like
+ * `led` -> `lead` still match accurately).
  */
 export function extractClozeSurfaceForm(
   contextSentence: string,
   term: string,
   lemma?: string | null,
+  preferredSurfaceForm?: string | null,
 ): string | null {
   const sentence = contextSentence.trim();
   if (!sentence) return null;
+
+  const preferred = preferredSurfaceForm?.trim();
+  if (preferred) {
+    const exactRegex = new RegExp(`(?<![A-Za-z0-9])${escapeRegex(preferred)}(?![A-Za-z0-9])`, 'i');
+    const exactMatch = sentence.match(exactRegex);
+    if (exactMatch?.[0]) {
+      return exactMatch[0];
+    }
+  }
 
   const candidates = new Set<string>([
     ...buildInflectionCandidates(term),

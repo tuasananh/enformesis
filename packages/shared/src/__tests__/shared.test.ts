@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  audioRefMatchesTerm,
+  buildAudioRef,
   computeContextHash,
   computeStudyDay,
   DEFAULT_FSRS_PARAMS,
@@ -11,13 +13,16 @@ import {
   gradeSpelling,
   normalizeCanonicalSourceId,
   normalizeTermKey,
+  parseAudioRef,
   previewNextIntervals,
   renderClozeSentence,
   replayCardReviews,
+  resolveCanonicalCaptureTerm,
   scheduleCardReview,
   StudyCardSchema,
   undoCardReview,
   uuidv7,
+  type LookupResponse,
   type VocabEntry,
 } from '../index.js';
 
@@ -195,5 +200,123 @@ describe('Cloze masking, spelling grader, and sentence boundary extraction', () 
     expect(extractSurroundingSentence(passage, idx2, idx2 + 'algae'.length)).toBe(
       'Dr. Smith studied e.g. marine algae at 3.5 meters depth.',
     );
+  });
+
+  it('masks irregular and doubled-consonant surface forms accurately in Cloze sentences', () => {
+    expect(extractClozeSurfaceForm('She led the expedition safely.', 'lead', 'lead', 'led')).toBe(
+      'led',
+    );
+    expect(extractClozeSurfaceForm('The train stopped abruptly at noon.', 'stop')).toBe('stopped');
+    expect(
+      extractClozeSurfaceForm('They faced many enemies at dawn.', 'enemy', 'enemy', 'enemies'),
+    ).toBe('enemies');
+  });
+});
+
+describe('Audio ref consistency and canonical base-form capture resolution', () => {
+  const enemyLookup: Pick<LookupResponse, 'term' | 'lemma' | 'entries'> = {
+    term: 'enemy',
+    lemma: 'enemy',
+    entries: [
+      {
+        pos: 'noun',
+        ipa_uk: '/ˈen.ə.mi/',
+        ipa_us: '/ˈen.ə.mi/',
+        audio_uk_ref: 'dict:v1:en-gb:enemy',
+        audio_us_ref: 'dict:v1:en-us:enemy',
+        en_defs: ['Someone who is hostile to another.'],
+        vi_defs: ['kẻ thù'],
+        examples: [],
+      },
+    ],
+  };
+
+  it('builds, parses, and validates audio refs against card terms', () => {
+    const ref = buildAudioRef('en-gb', 'Enemies');
+    expect(ref).toBe('dict:v1:en-gb:enemies');
+    expect(parseAudioRef(ref)).toEqual({ kind: 'dict', accent: 'en-gb', text: 'enemies' });
+    expect(parseAudioRef('tts:v1:en-us:take%20off')).toEqual({
+      kind: 'tts',
+      accent: 'en-us',
+      text: 'take off',
+    });
+    expect(parseAudioRef('tts:v1:en-gb:100%')).toEqual({
+      kind: 'tts',
+      accent: 'en-gb',
+      text: '100%',
+    });
+
+    expect(audioRefMatchesTerm('dict:v1:en-gb:enemy', 'enemy')).toBe(true);
+    expect(audioRefMatchesTerm('dict:v1:en-gb:enemy', 'Enemy')).toBe(true);
+    expect(audioRefMatchesTerm('dict:v1:en-gb:enemy', 'enemies')).toBe(false);
+    expect(audioRefMatchesTerm('dict:v1:en-gb:take%20off', 'take  off')).toBe(true);
+    expect(audioRefMatchesTerm(null, 'enemy')).toBe(false);
+  });
+
+  it('normalizes inflected single words to their lemma while honoring opt-out, phrases, and AI POS mismatch', () => {
+    expect(resolveCanonicalCaptureTerm('enemies', enemyLookup)).toEqual({
+      term: 'enemy',
+      lemma: 'enemy',
+      surfaceForm: 'enemies',
+      isLemmatized: true,
+    });
+
+    // Opt-out preserves exact surface form
+    expect(resolveCanonicalCaptureTerm('enemies', enemyLookup, { keepExactForm: true })).toEqual({
+      term: 'enemies',
+      lemma: 'enemy',
+      surfaceForm: null,
+      isLemmatized: false,
+    });
+
+    // Already base form -> not lemmatized
+    expect(resolveCanonicalCaptureTerm('Enemy', enemyLookup)).toEqual({
+      term: 'Enemy',
+      lemma: 'enemy',
+      surfaceForm: null,
+      isLemmatized: false,
+    });
+
+    // Multi-word phrases are never lemmatized
+    expect(resolveCanonicalCaptureTerm('old enemies', enemyLookup)).toEqual({
+      term: 'old enemies',
+      lemma: 'enemy',
+      surfaceForm: null,
+      isLemmatized: false,
+    });
+
+    // AI POS mismatch (e.g. "striking" as adjective vs lemma "strike" as verb) keeps exact form
+    const strikeLookup: Pick<LookupResponse, 'term' | 'lemma' | 'entries'> = {
+      term: 'strike',
+      lemma: 'strike',
+      entries: [
+        {
+          pos: 'verb',
+          ipa_uk: '',
+          ipa_us: '',
+          audio_uk_ref: 'dict:v1:en-gb:strike',
+          audio_us_ref: 'dict:v1:en-us:strike',
+          en_defs: ['Hit forcibly'],
+          vi_defs: [],
+          examples: [],
+        },
+      ],
+    };
+    expect(
+      resolveCanonicalCaptureTerm('striking', strikeLookup, { aiInferredPos: 'adjective' }),
+    ).toEqual({
+      term: 'striking',
+      lemma: 'strike',
+      surfaceForm: null,
+      isLemmatized: false,
+    });
+    expect(
+      resolveCanonicalCaptureTerm('striking', strikeLookup, { aiInferredPos: 'verb' }),
+    ).toEqual({
+      term: 'strike',
+      lemma: 'strike',
+      surfaceForm: 'striking',
+      isLemmatized: true,
+    });
   });
 });
