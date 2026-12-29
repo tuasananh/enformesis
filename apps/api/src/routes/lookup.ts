@@ -19,10 +19,13 @@ import {
   reserveAiQuota,
   type EnViSense,
 } from './lookup/providers.js';
+import { handleSuggest } from './lookup/suggest.js';
 
 export const lookupRoutes = new Hono<AppEnv>();
 
 const ENRICH_CACHE_SCHEMA_VERSION = 2;
+
+lookupRoutes.get('/suggest', handleSuggest);
 
 /**
  * Tier-1 Zero-Burn Lookup:
