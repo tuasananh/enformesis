@@ -1,8 +1,12 @@
 -- Vietnamese-to-English full-text search index (SQLite FTS5) over en_vi_dict Vietnamese glosses.
 -- Uses unicode61 remove_diacritics 2 plus explicit đ/Đ -> d folding so both full Vietnamese
 -- ("làm trầm trọng", "động lực") and diacritic-free queries ("lam tram trong", "dong luc") match.
+--
+-- Free-tier safety: only backfills curated freq_rank rows here (<=50 rows, ~250 D1 writes).
+-- For large dictionaries (50k+ rows), run `pnpm db:backfill:vi-fts:remote` to index the rest
+-- in resumable batches within Cloudflare D1's 100k rows_written/day free limit.
 CREATE TABLE IF NOT EXISTS dict_vi_index (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id INTEGER PRIMARY KEY,
   headword TEXT NOT NULL UNIQUE,
   vi_text TEXT NOT NULL
 );
@@ -44,7 +48,8 @@ VALUES
 
 END;
 
-CREATE TRIGGER IF NOT EXISTS en_vi_dict_vi_ai AFTER INSERT ON en_vi_dict BEGIN
+CREATE TRIGGER IF NOT EXISTS en_vi_dict_vi_ai AFTER INSERT ON en_vi_dict WHEN NEW.senses_json != '[]'
+AND length(NEW.senses_json) > 4 BEGIN
 INSERT INTO
   dict_vi_index (headword, vi_text)
 VALUES
@@ -76,7 +81,8 @@ SET
 END;
 
 CREATE TRIGGER IF NOT EXISTS en_vi_dict_vi_au AFTER
-UPDATE OF senses_json ON en_vi_dict BEGIN
+UPDATE OF senses_json ON en_vi_dict WHEN NEW.senses_json != '[]'
+AND length(NEW.senses_json) > 4 BEGIN
 INSERT INTO
   dict_vi_index (headword, vi_text)
 VALUES
@@ -104,6 +110,15 @@ VALUES
 ON CONFLICT (headword) DO UPDATE
 SET
   vi_text = excluded.vi_text;
+
+END;
+
+CREATE TRIGGER IF NOT EXISTS en_vi_dict_vi_au_empty AFTER
+UPDATE OF senses_json ON en_vi_dict WHEN NEW.senses_json = '[]'
+OR length(NEW.senses_json) <= 4 BEGIN
+DELETE FROM dict_vi_index
+WHERE
+  headword = OLD.headword;
 
 END;
 
@@ -139,7 +154,9 @@ SELECT
 FROM
   en_vi_dict AS d
 WHERE
-  1 = 1
+  d.freq_rank IS NOT NULL
+  AND d.senses_json != '[]'
+  AND length(d.senses_json) > 4
 ON CONFLICT (headword) DO UPDATE
 SET
   vi_text = excluded.vi_text;
