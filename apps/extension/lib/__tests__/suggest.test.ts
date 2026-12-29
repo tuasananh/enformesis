@@ -19,6 +19,7 @@ describe('Extension background SUGGEST_TERMS typeahead handler', () => {
           pos: 'verb',
           ipa: '/ɪɡˈzæs.ə.beɪt/',
           vi_preview: 'làm trầm trọng thêm',
+          match_type: 'headword',
         },
       ],
     };

@@ -87,6 +87,23 @@ body {
   font-weight: 700;
 }
 
+.suggest-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.suggest-vi-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #3730a3;
+  background: #e0e7ff;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
 .suggest-pos {
   font-size: 10px;
   font-weight: 600;

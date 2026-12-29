@@ -99,7 +99,7 @@ export function SpotlightSearchBar({
               }
             }}
             onBlur={() => suggest.close()}
-            placeholder="Look up or save any word…"
+            placeholder="Look up English or Vietnamese…"
             autoComplete="off"
             spellCheck={false}
           />

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { resolveCanonicalCaptureTerm } from '@enformesis/shared';
+import { hasVietnameseDiacritics, resolveCanonicalCaptureTerm } from '@enformesis/shared';
 import type { CaptureMessageResponse, LookupMessageResponse } from '../../lib/messages';
 import {
   createLookupFrame,
@@ -42,7 +42,13 @@ export function usePopupSearch({
         prev.map((frame) => {
           if (frame.id !== frameId) return frame;
           if (res?.ok) {
-            return { ...frame, lookupState: 'loaded', lookupData: res.data };
+            const resolvedTerm =
+              res.data.status !== 'miss' &&
+              res.data.term.toLowerCase() !== frame.term.toLowerCase() &&
+              (hasVietnameseDiacritics(frame.term) || /\s/.test(frame.term))
+                ? res.data.term
+                : frame.term;
+            return { ...frame, term: resolvedTerm, lookupState: 'loaded', lookupData: res.data };
           }
           return { ...frame, lookupState: 'error', lookupData: null };
         }),
