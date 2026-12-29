@@ -135,6 +135,8 @@ export const POPOVER_CSS = `
     font-size: 10px; font-weight: 600; text-transform: uppercase;
     padding: 2px 6px; border-radius: 999px; background: #EEF2FF; color: #3730A3;
   }
+  .enf-cefr { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: #ECFDF5; color: #065F46; }
+  .enf-col-chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #F5F5F4; color: #44403C; }
   .enf-audio {
     border: 1px solid #D6D3D1; background: #FFF; border-radius: 999px;
     font-size: 11px; padding: 2px 8px; cursor: pointer; color: #1C1917;

@@ -11,6 +11,7 @@ import {
   tokenizeDefinitionText,
   type LookupFrame,
 } from './popoverHistory';
+import { appendLexicalBadges, renderPopoverLexicalChips } from './popoverLexical';
 import type { ExtensionSettings } from './storage';
 
 interface ShadowWithSelection extends ShadowRoot {
@@ -280,6 +281,7 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
       posEl.textContent = first.pos;
       meta.appendChild(posEl);
     }
+    appendLexicalBadges(meta, frame.lookupData);
     if (canonical.isLemmatized) {
       const baseEl = document.createElement('span');
       baseEl.className = 'enf-base-badge';
@@ -340,6 +342,17 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
       viEl.className = 'enf-vi';
       viEl.textContent = first.vi_defs.join('; ');
       body.appendChild(viEl);
+    }
+
+    const lexicalChips = renderPopoverLexicalChips(
+      frame.lookupData,
+      frame.term,
+      frame.contextSentence || first?.en_defs[0] || '',
+      canClickNow,
+      opts.onDrillWord,
+    );
+    if (lexicalChips) {
+      body.appendChild(lexicalChips);
     }
 
     if (!first && frame.aiState !== 'done') {

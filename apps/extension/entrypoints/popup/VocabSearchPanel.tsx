@@ -146,6 +146,11 @@ export function VocabSearchPanel({
     !stack.some((f) => f.term.toLowerCase() === rootHint.toLowerCase());
   const collocations = currentFrame.lookupData?.collocations ?? [];
   const synonyms = currentFrame.lookupData?.ielts_synonyms ?? [];
+  const cefr = currentFrame.lookupData?.cefr ?? null;
+  const awlSublist = currentFrame.lookupData?.awl_sublist ?? null;
+  const wordFamily = (currentFrame.lookupData?.word_family ?? [])
+    .filter((w) => w.trim().toLowerCase() !== currentFrame.term.trim().toLowerCase())
+    .slice(0, 6);
   const isContextOpen =
     contextOpenForFrame === currentFrame.id || currentFrame.contextSentence.trim().length > 0;
 
@@ -210,6 +215,8 @@ export function VocabSearchPanel({
         <div className="result-word-row">
           <span className="result-word">{currentFrame.term}</span>
           {primary?.pos && <span className="pos-badge">{primary.pos}</span>}
+          {cefr && <span className="level-badge">{cefr}</span>}
+          {awlSublist && <span className="level-badge">AWL {awlSublist}</span>}
           {canonical.isLemmatized && <span className="base-badge">base: {canonical.term}</span>}
         </div>
         <div className="audio-row">
@@ -300,14 +307,14 @@ export function VocabSearchPanel({
                 </div>
               )}
 
-              {(collocations.length > 0 || synonyms.length > 0) && (
+              {(collocations.length > 0 || synonyms.length > 0 || wordFamily.length > 0) && (
                 <div className="chip-list">
-                  {collocations.slice(0, 3).map((col) => (
+                  {collocations.slice(0, 4).map((col) => (
                     <span key={`col-${col}`} className="tag-chip">
                       {col}
                     </span>
                   ))}
-                  {synonyms.slice(0, 3).map((syn) => (
+                  {synonyms.slice(0, 4).map((syn) => (
                     <button
                       key={`syn-${syn}`}
                       type="button"
@@ -319,6 +326,20 @@ export function VocabSearchPanel({
                       }}
                     >
                       ≈ {syn}
+                    </button>
+                  ))}
+                  {wordFamily.map((member) => (
+                    <button
+                      key={`fam-${member}`}
+                      type="button"
+                      className="fam-chip"
+                      title={`Word family: look up “${member}”`}
+                      onClick={() => {
+                        const norm = normalizeLookupTerm(member);
+                        if (norm) onDrillWord(norm, firstDef || '');
+                      }}
+                    >
+                      {member}
                     </button>
                   ))}
                 </div>
