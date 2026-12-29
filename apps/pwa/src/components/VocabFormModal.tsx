@@ -47,6 +47,11 @@ export function VocabFormModal({ userId, editingEntry, onClose, onToast }: Vocab
   const [tagsText, setTagsText] = useState(editingEntry ? editingEntry.tags.join(', ') : '');
   const [lookingUp, setLookingUp] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [lookupMeta, setLookupMeta] = useState<{
+    cefr: string | null;
+    awlSublist: number | null;
+    wordFamily: string[];
+  } | null>(null);
   const [thinkingVerb, setThinkingVerb] = useState(() => pickRandomThinkingVerb());
 
   useEffect(() => {
@@ -98,6 +103,15 @@ export function VocabFormModal({ userId, editingEntry, onClose, onToast }: Vocab
           if (first.vi_defs[0]) setViMeaning(first.vi_defs.join('; '));
           if (!contextSentence && first.examples[0]) setContextSentence(first.examples[0]);
           if (data.collocations.length) setCollocationsText(data.collocations.join(', '));
+          setLookupMeta(
+            data.cefr || data.awl_sublist || (data.word_family && data.word_family.length > 0)
+              ? {
+                  cefr: data.cefr ?? null,
+                  awlSublist: data.awl_sublist ?? null,
+                  wordFamily: (data.word_family ?? []).slice(0, 6),
+                }
+              : null,
+          );
           onToast(
             isViResolved
               ? `Found "${data.term}" for "${rawTerm}".`
@@ -290,6 +304,26 @@ export function VocabFormModal({ userId, editingEntry, onClose, onToast }: Vocab
                 >
                   Keep “{lemmatizedNotice.originalForm}”
                 </button>
+              </div>
+            )}
+
+            {lookupMeta && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {lookupMeta.cefr && (
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    {lookupMeta.cefr}
+                  </span>
+                )}
+                {lookupMeta.awlSublist && (
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    AWL {lookupMeta.awlSublist}
+                  </span>
+                )}
+                {lookupMeta.wordFamily.length > 0 && (
+                  <span className="text-stone-muted dark:text-slate-400">
+                    Family: {lookupMeta.wordFamily.join(', ')}
+                  </span>
+                )}
               </div>
             )}
           </div>
