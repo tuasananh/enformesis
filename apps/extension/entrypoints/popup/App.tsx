@@ -15,6 +15,7 @@ import {
 } from '../../lib/storage';
 import { FocusModeCard } from './FocusModeCard';
 import { AccountDrawer, BottomDock, SettingsDrawer, type ActiveDrawer } from './PopupDrawers';
+import { SpotlightSearchBar } from './SpotlightSearchBar';
 import { usePopupSearch } from './usePopupSearch';
 import { VocabSearchPanel } from './VocabSearchPanel';
 
@@ -116,6 +117,7 @@ export function PopupApp() {
   // Global popup shortcuts: Escape closes drawer/clears, Backspace / Alt+Left navigates history
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       const inEditable = tag === 'INPUT' || tag === 'TEXTAREA';
 
@@ -245,63 +247,18 @@ export function PopupApp() {
 
   return (
     <div className="popup-shell">
-      {/* Spotlight Search Bar */}
-      <header className="spotlight-bar">
-        <button
-          type="button"
-          className="logo-btn"
-          title="Enformesis — Reset search"
-          onClick={handleClearSearch}
-        >
-          E
-        </button>
-
-        <form
-          className="search-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            search.startFreshLookup(search.query);
-          }}
-        >
-          <span className="search-icon" aria-hidden="true">
-            ⌕
-          </span>
-          <input
-            ref={searchInputRef}
-            type="text"
-            className="search-input"
-            maxLength={80}
-            value={search.query}
-            onChange={(e) => search.setQuery(e.target.value)}
-            placeholder="Look up or save any word…"
-            aria-label="Search vocabulary"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {(search.query.length > 0 || search.stack.length > 0) && (
-            <button
-              type="button"
-              className="search-clear"
-              aria-label="Clear search"
-              onClick={handleClearSearch}
-            >
-              ✕
-            </button>
-          )}
-        </form>
-
-        <button
-          type="button"
-          className="open-app-btn"
-          title="Open Enformesis Web App"
-          aria-label="Open Enformesis Web App"
-          onClick={() => {
-            void chrome.tabs.create({ url: settings.pwaOrigin });
-          }}
-        >
-          ↗
-        </button>
-      </header>
+      <SpotlightSearchBar
+        inputRef={searchInputRef}
+        query={search.query}
+        hasResults={search.stack.length > 0}
+        showVietnamese={settings.showVietnamese}
+        onQueryChange={search.setQuery}
+        onSubmitLookup={search.startFreshLookup}
+        onClear={handleClearSearch}
+        onOpenWebApp={() => {
+          void chrome.tabs.create({ url: settings.pwaOrigin });
+        }}
+      />
 
       {/* Main Search & Results Canvas */}
       <main className="popup-main">

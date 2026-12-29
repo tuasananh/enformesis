@@ -1,9 +1,10 @@
-import type { EnrichResponse, LookupResponse } from '@enformesis/shared';
+import type { EnrichResponse, LookupResponse, SuggestResponse } from '@enformesis/shared';
 import type { FocusModeState, FocusScope } from './focusMode';
 import type { ExtensionAuthState, ExtensionSettings } from './storage';
 
 export type ExtMessage =
   | { type: 'LOOKUP_TERM'; term: string }
+  | { type: 'SUGGEST_TERMS'; query: string; limit?: number }
   | { type: 'FETCH_AUDIO'; term: string; accent: 'uk' | 'us' }
   | { type: 'ENRICH_TERM'; term: string; contextSentence: string }
   | {
@@ -67,6 +68,9 @@ export interface FlushCapturesResponse {
 
 export type LookupMessageResponse =
   { ok: true; data: LookupResponse } | { ok: false; error: string };
+
+export type SuggestMessageResponse =
+  { ok: true; data: SuggestResponse } | { ok: false; error: string };
 
 export type AudioMessageResponse =
   { ok: true; base64: string; contentType: string } | { ok: false; error: string };

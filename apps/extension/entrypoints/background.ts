@@ -1,4 +1,4 @@
-import type { EnrichResponse, LookupResponse } from '@enformesis/shared';
+import type { EnrichResponse, LookupResponse, SuggestResponse } from '@enformesis/shared';
 import { apiFetchAuthed } from '../lib/apiClient';
 import { handleCaptureVocab } from '../lib/captureHandlers';
 import { FLUSH_ALARM_NAME, flushLocalFallbackCaptures } from '../lib/captureQueue';
@@ -24,6 +24,7 @@ import type {
   FocusModeActionResponse,
   LookupMessageResponse,
   PairExchangeResponse,
+  SuggestMessageResponse,
 } from '../lib/messages';
 import {
   clearAuth,
@@ -91,6 +92,20 @@ async function handleLookup(term: string): Promise<LookupMessageResponse> {
     const res = await fetch(`${base}/api/lookup?term=${encodeURIComponent(term.trim())}`);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const data = (await res.json()) as LookupResponse;
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+async function handleSuggest(query: string, limit = 8): Promise<SuggestMessageResponse> {
+  try {
+    const settings = await readSettings();
+    const base = settings.apiOrigin.replace(/\/+$/, '');
+    const url = `${base}/api/lookup/suggest?q=${encodeURIComponent(query.trim())}&limit=${limit}`;
+    const res = await fetch(url);
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const data = (await res.json()) as SuggestResponse;
     return { ok: true, data };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
@@ -181,6 +196,8 @@ export async function dispatchExtMessage(
   switch (message.type) {
     case 'LOOKUP_TERM':
       return handleLookup(message.term);
+    case 'SUGGEST_TERMS':
+      return handleSuggest(message.query, message.limit);
     case 'FETCH_AUDIO':
       return handleFetchAudio(message.term, message.accent);
     case 'ENRICH_TERM':
