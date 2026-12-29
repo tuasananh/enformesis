@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import {
   buildAudioRef,
+  hasVietnameseDiacritics,
   pickRandomThinkingVerb,
   resolveCanonicalCaptureTerm,
   type EnrichResponse,
@@ -66,8 +67,17 @@ export function VocabFormModal({ userId, editingEntry, onClose, onToast }: Vocab
         const data = (await res.json()) as LookupResponse;
         const first = data.entries[0];
         if (first) {
+          const isViResolved =
+            !editingEntry &&
+            data.term.toLowerCase() !== rawTerm.toLowerCase() &&
+            (hasVietnameseDiacritics(rawTerm) || /\s/.test(rawTerm));
           const canonical = resolveCanonicalCaptureTerm(rawTerm, data);
-          if (!editingEntry && canonical.isLemmatized && canonical.surfaceForm) {
+          if (isViResolved) {
+            setTerm(data.term);
+            setLemma(data.lemma);
+            setSurfaceForm(null);
+            setLemmatizedNotice(null);
+          } else if (!editingEntry && canonical.isLemmatized && canonical.surfaceForm) {
             setTerm(canonical.term);
             setLemma(canonical.lemma);
             setSurfaceForm(canonical.surfaceForm);
@@ -89,9 +99,11 @@ export function VocabFormModal({ userId, editingEntry, onClose, onToast }: Vocab
           if (!contextSentence && first.examples[0]) setContextSentence(first.examples[0]);
           if (data.collocations.length) setCollocationsText(data.collocations.join(', '));
           onToast(
-            !editingEntry && canonical.isLemmatized
-              ? `Auto-filled base form "${canonical.term}" from "${rawTerm}".`
-              : 'Auto-filled from dictionary.',
+            isViResolved
+              ? `Found "${data.term}" for "${rawTerm}".`
+              : !editingEntry && canonical.isLemmatized
+                ? `Auto-filled base form "${canonical.term}" from "${rawTerm}".`
+                : 'Auto-filled from dictionary.',
           );
         } else {
           onToast('Not found in dictionary — enter it manually or try AI Context.');

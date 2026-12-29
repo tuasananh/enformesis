@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   normalizeSuggestQuery,
   splitPrefixHighlight,
+  splitVietnameseHighlight,
   SUGGEST_DEFAULT_LIMIT,
   SUGGEST_MIN_QUERY_LEN,
   type SuggestItem,
@@ -164,7 +165,7 @@ export function TermAutocompleteInput({
           }
         }}
         onBlur={() => close()}
-        placeholder="Word or phrase (e.g. exacerbate)"
+        placeholder="Word, phrase, or Vietnamese meaning…"
         className="w-full rounded-xl border border-stone-200 bg-paper px-3.5 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
       />
 
@@ -177,7 +178,14 @@ export function TermAutocompleteInput({
         >
           {suggestions.map((item, idx) => {
             const isActive = idx === activeIndex;
-            const { match, rest } = splitPrefixHighlight(item.term, value);
+            const isViMatch = item.match_type === 'vi_meaning';
+            const { match, rest } = isViMatch
+              ? { match: '', rest: item.term }
+              : splitPrefixHighlight(item.term, value);
+            const viSegments =
+              isViMatch && item.vi_preview
+                ? splitVietnameseHighlight(item.vi_preview, value)
+                : null;
             return (
               <li
                 key={item.term}
@@ -204,15 +212,35 @@ export function TermAutocompleteInput({
                     )}
                     <span>{rest}</span>
                   </span>
-                  {item.pos && (
-                    <span className="shrink-0 text-[10px] font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
-                      {item.pos}
-                    </span>
-                  )}
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {isViMatch && (
+                      <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-oxford dark:bg-indigo-950 dark:text-indigo-300">
+                        VI → EN
+                      </span>
+                    )}
+                    {item.pos && (
+                      <span className="text-[10px] font-semibold tracking-wide text-stone-500 uppercase dark:text-slate-400">
+                        {item.pos}
+                      </span>
+                    )}
+                  </span>
                 </div>
-                {showVietnamese && item.vi_preview && (
+                {(showVietnamese || isViMatch) && item.vi_preview && (
                   <p className="truncate text-xs text-stone-muted dark:text-slate-400">
-                    {item.vi_preview}
+                    {viSegments
+                      ? viSegments.map((seg, sIdx) =>
+                          seg.highlight ? (
+                            <strong
+                              key={sIdx}
+                              className="font-semibold text-oxford dark:text-indigo-300"
+                            >
+                              {seg.text}
+                            </strong>
+                          ) : (
+                            <span key={sIdx}>{seg.text}</span>
+                          ),
+                        )
+                      : item.vi_preview}
                   </p>
                 )}
               </li>

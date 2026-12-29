@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Plus, Search } from 'lucide-react';
-import type { VocabEntry } from '@enformesis/shared';
+import { foldVietnameseDiacritics, type VocabEntry } from '@enformesis/shared';
 import { VocabEntryCard } from '../components/VocabEntryCard';
 import { VocabFormModal } from '../components/VocabFormModal';
 import { db, softDeleteVocabOffline } from '../db/dexie';
@@ -24,11 +24,13 @@ export function VocabBankPage() {
       .toArray();
     if (!query.trim()) return all;
     const q = query.trim().toLowerCase();
+    const foldedQ = foldVietnameseDiacritics(q);
     return all.filter(
       (e) =>
         e.term.toLowerCase().includes(q) ||
         e.en_meaning.toLowerCase().includes(q) ||
         e.vi_meaning.toLowerCase().includes(q) ||
+        foldVietnameseDiacritics(e.vi_meaning).includes(foldedQ) ||
         e.tags.some((t) => t.toLowerCase().includes(q)),
     );
   }, [userId, query]);

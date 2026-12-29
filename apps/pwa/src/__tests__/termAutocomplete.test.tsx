@@ -45,12 +45,14 @@ describe('TermAutocompleteInput', () => {
           pos: 'verb',
           ipa: '/ɪɡˈzæs.ə.beɪt/',
           vi_preview: 'làm trầm trọng thêm',
+          match_type: 'headword',
         },
         {
           term: 'exhibition',
           pos: 'noun',
           ipa: '/ˌek.sɪˈbɪʃ.ən/',
           vi_preview: 'triển lãm',
+          match_type: 'headword',
         },
       ],
     };
@@ -124,7 +126,15 @@ describe('TermAutocompleteInput', () => {
   it('closes the suggestion dropdown on Escape', async () => {
     const payload: SuggestResponse = {
       query: 'mi',
-      suggestions: [{ term: 'mitigate', pos: 'verb', ipa: '', vi_preview: 'giảm nhẹ' }],
+      suggestions: [
+        {
+          term: 'mitigate',
+          pos: 'verb',
+          ipa: '',
+          vi_preview: 'giảm nhẹ',
+          match_type: 'headword',
+        },
+      ],
     };
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify(payload), {
@@ -158,5 +168,59 @@ describe('TermAutocompleteInput', () => {
     });
 
     expect(container.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it('shows VI -> EN badge and highlights Vietnamese meaning even when showVietnamese is false', async () => {
+    const payload: SuggestResponse = {
+      query: 'ben vung',
+      suggestions: [
+        {
+          term: 'sustainable',
+          pos: 'adjective',
+          ipa: '/səˈsteɪ.nə.bəl/',
+          vi_preview: 'bền vững, có thể duy trì lâu dài',
+          match_type: 'vi_meaning',
+        },
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    function Harness() {
+      const [val, setVal] = useState('');
+      return (
+        <TermAutocompleteInput
+          value={val}
+          showVietnamese={false}
+          onChange={setVal}
+          onSelectSuggestion={() => {}}
+        />
+      );
+    }
+
+    act(() => {
+      root.render(<Harness />);
+    });
+
+    const input = container.querySelector('input') as HTMLInputElement;
+    act(() => {
+      setNativeInputValue(input, 'ben vung');
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+      await Promise.resolve();
+    });
+
+    const option = container.querySelector('[role="option"]');
+    expect(option?.textContent).toContain('VI → EN');
+    expect(option?.textContent).toContain('sustainable');
+    const highlighted = Array.from(option?.querySelectorAll('strong') ?? []).map(
+      (el) => el.textContent,
+    );
+    expect(highlighted).toEqual(['bền', 'vững']);
   });
 });
