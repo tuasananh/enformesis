@@ -5,4 +5,5 @@ export * from './fsrs.js';
 export * from './cards.js';
 export * from './spelling.js';
 export * from './context.js';
+export * from './suggest.js';
 export * from './thinkingVerbs.js';

@@ -191,6 +191,20 @@ export const LookupResponseSchema = z.object({
 });
 export type LookupResponse = z.infer<typeof LookupResponseSchema>;
 
+export const SuggestItemSchema = z.object({
+  term: z.string().min(1).max(120),
+  pos: z.string().max(32).nullable().default(null),
+  ipa: z.string().max(120).default(''),
+  vi_preview: z.string().max(120).default(''),
+});
+export type SuggestItem = z.infer<typeof SuggestItemSchema>;
+
+export const SuggestResponseSchema = z.object({
+  query: z.string().max(60),
+  suggestions: z.array(SuggestItemSchema).max(10),
+});
+export type SuggestResponse = z.infer<typeof SuggestResponseSchema>;
+
 export const EnrichRequestSchema = z.object({
   term: z.string().min(1).max(120),
   context_sentence: z.string().min(1).max(600),
