@@ -22,6 +22,7 @@ describe('API lookup lemmatization & audio proxy headword verification', () => {
     const d = createSqliteD1([
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
       resolve(API_ROOT, 'migrations/dict/0003_ipa_uk_us.sql'),
+      resolve(API_ROOT, 'migrations/dict/0005_lexical_enrichment.sql'),
     ]);
     dictRaw = d.raw;
     env = {
@@ -152,5 +153,137 @@ describe('API lookup lemmatization & audio proxy headword verification', () => {
     expect(ttsUrl).toContain('q=enemies');
     expect(ttsUrl).toContain('tl=en-GB');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('serves built-in EN defs, collocations, CEFR/AWL metadata, word family, and paraphrases with zero external fetches', async () => {
+    const now = Date.now();
+    dictRaw
+      .prepare(
+        `INSERT INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+      )
+      .run(
+        'take into account',
+        'take into account',
+        '/teɪk ˈɪn.tuː əˈkaʊnt/',
+        '/teɪk ˈɪn.tu əˈkaʊnt/',
+        JSON.stringify([{ pos: 'verb', vi: ['tính đến, cân nhắc, xem xét'] }]),
+        now,
+      );
+    dictRaw
+      .prepare(
+        `INSERT INTO en_defs_dict (headword, defs_json, synonyms_json, updated_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(
+        'take into account',
+        JSON.stringify([
+          {
+            pos: 'verb',
+            defs: ['To consider or remember something when judging a situation.'],
+            examples: ['We must take local conditions into account.'],
+          },
+        ]),
+        JSON.stringify(['factor in']),
+        now,
+      );
+    dictRaw
+      .prepare(
+        `INSERT INTO word_collocations (headword, collocations_json, updated_at)
+         VALUES (?, ?, ?)`,
+      )
+      .run(
+        'take into account',
+        JSON.stringify(['take into account the factors', 'fully take into account']),
+        now,
+      );
+    dictRaw
+      .prepare(
+        `INSERT INTO word_metadata (headword, cefr, awl_sublist, topics_json, word_family_json, paraphrases_json, updated_at)
+         VALUES (?, 'B2', 3, ?, ?, ?, ?)`,
+      )
+      .run(
+        'take into account',
+        JSON.stringify(['academic']),
+        JSON.stringify(['account', 'accountable', 'accountability']),
+        JSON.stringify(['consider', 'bear in mind']),
+        now,
+      );
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const res = await app.request(
+      `/api/lookup?term=${encodeURIComponent('take into account')}`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const data = (await res.json()) as {
+      status: string;
+      cefr: string | null;
+      awl_sublist: number | null;
+      collocations: string[];
+      ielts_synonyms: string[];
+      word_family: string[];
+      entries: Array<{ en_defs: string[]; vi_defs: string[] }>;
+    };
+    expect(data.status).toBe('ok');
+    expect(data.cefr).toBe('B2');
+    expect(data.awl_sublist).toBe(3);
+    expect(data.entries[0]?.en_defs[0]).toContain('consider');
+    expect(data.entries[0]?.vi_defs[0]).toContain('cân nhắc');
+    expect(data.collocations).toContain('take into account the factors');
+    expect(data.ielts_synonyms).toEqual(['consider', 'bear in mind', 'factor in']);
+    expect(data.word_family).toEqual(['account', 'accountable', 'accountability']);
+  });
+
+  it('caches fetched pronunciation audio in persistent R2 AUDIO_BUCKET and serves subsequent plays with 0 upstream calls', async () => {
+    const store = new Map<string, { bytes: ArrayBuffer; contentType: string }>();
+    const fakeBucket = {
+      async get(key: string) {
+        const hit = store.get(key);
+        if (!hit) return null;
+        return {
+          httpMetadata: { contentType: hit.contentType },
+          async arrayBuffer() {
+            return hit.bytes;
+          },
+        };
+      },
+      async put(
+        key: string,
+        value: ArrayBuffer,
+        opts?: { httpMetadata?: { contentType?: string } },
+      ) {
+        store.set(key, {
+          bytes: value,
+          contentType: opts?.httpMetadata?.contentType ?? 'audio/mpeg',
+        });
+      },
+    } as unknown as R2Bucket;
+
+    const r2Env: Bindings = { ...env, AUDIO_BUCKET: fakeBucket };
+    const ttsBytes = new Uint8Array([73, 68, 51, 1, 2, 3]);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('translate.google.com/translate_tts')) {
+        return new Response(ttsBytes, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    // First play: fetches upstream and populates R2
+    const first = await app.request('/api/audio/tts?text=mitigate&accent=uk', {}, r2Env);
+    expect(first.status).toBe(200);
+    expect(new Uint8Array(await first.arrayBuffer())).toEqual(ttsBytes);
+    expect(store.size).toBe(1);
+    const upstreamCallsAfterFirst = fetchMock.mock.calls.length;
+
+    // Second play: serves directly from R2 with zero additional upstream fetches
+    const second = await app.request('/api/audio/tts?text=mitigate&accent=uk', {}, r2Env);
+    expect(second.status).toBe(200);
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(ttsBytes);
+    expect(fetchMock.mock.calls.length).toBe(upstreamCallsAfterFirst);
   });
 });

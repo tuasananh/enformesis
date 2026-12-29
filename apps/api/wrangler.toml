@@ -32,6 +32,13 @@ database_name = 'enformesis-dict-db'
 database_id = '37ac63df-b2b6-43e6-9c35-b70b67ea1c97'
 migrations_dir = 'migrations/dict'
 
+# Optional persistent R2 audio cache (10 GB / 10M Class B reads free/mo).
+# Enable R2 in Cloudflare Dashboard, run `wrangler r2 bucket create enformesis-audio`,
+# then uncomment the block below and redeploy:
+# [[r2_buckets]]
+# binding = 'AUDIO_BUCKET'
+# bucket_name = 'enformesis-audio'
+
 [vars]
 PWA_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev'
 API_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev'

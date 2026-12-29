@@ -166,7 +166,7 @@ async function readValidatedAudioBytes(
 }
 
 async function serveAudio(
-  reqUrl: string,
+  c: Context<AppEnv>,
   kind: 'dict' | 'tts',
   accent: 'en-gb' | 'en-us',
   text: string,
@@ -179,11 +179,14 @@ async function serveAudio(
     });
   }
 
-  // Edge Cache lookup (0 upstream requests on repeated plays)
+  const normalizedKey = encodeURIComponent(cleanText.toLowerCase());
+  const r2Key = `audio/v2/${accent}/${normalizedKey}.mp3`;
+
+  // L1: Cloudflare Edge Cache lookup (0 upstream requests & 0 R2 ops on hit)
   const edgeCache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
-  const cacheUrl = new URL(reqUrl);
-  cacheUrl.pathname = `/api/audio/_cache/v2/${accent}/${encodeURIComponent(cleanText.toLowerCase())}`;
+  const cacheUrl = new URL(c.req.url);
+  cacheUrl.pathname = `/api/audio/_cache/v2/${accent}/${normalizedKey}`;
   cacheUrl.search = '';
   const edgeReq = new Request(cacheUrl.toString(), { method: 'GET' });
   if (edgeCache) {
@@ -191,14 +194,41 @@ async function serveAudio(
     if (hit) return hit;
   }
 
-  // Tier 1: Real human dictionary pronunciation (when accent-matched MP3 exists)
+  // L2: Persistent Cloudflare R2 audio cache (survives cold PoPs & upstream outages)
+  const audioBucket = c.env.AUDIO_BUCKET;
+  if (audioBucket) {
+    try {
+      const r2Obj = await audioBucket.get(r2Key);
+      if (r2Obj) {
+        const bytes = await r2Obj.arrayBuffer();
+        if (bytes.byteLength > 0 && bytes.byteLength <= MAX_AUDIO_BYTES) {
+          const contentType = r2Obj.httpMetadata?.contentType || 'audio/mpeg';
+          const r2Response = new Response(bytes, {
+            status: 200,
+            headers: {
+              'content-type': contentType,
+              'cache-control': 'public, max-age=604800, immutable',
+            },
+          });
+          if (edgeCache) {
+            await edgeCache.put(edgeReq, r2Response.clone());
+          }
+          return r2Response;
+        }
+      }
+    } catch {
+      // Fall through to upstream fetch if R2 read transiently fails
+    }
+  }
+
+  // L3 Tier 1: Real human dictionary pronunciation (when accent-matched MP3 exists)
   let validated: { bytes: ArrayBuffer; contentType: string } | null = null;
   if (kind === 'dict') {
     const dictRes = await fetchDictionaryAudio(cleanText.toLowerCase(), accent);
     if (dictRes) validated = await readValidatedAudioBytes(dictRes);
   }
 
-  // Tier 2: Guaranteed UK/US TTS MP3 fallback (works for 100% of words & phrases)
+  // L3 Tier 2: Guaranteed UK/US TTS MP3 fallback (works for 100% of words & phrases)
   if (!validated) {
     const ttsRes = await fetchGoogleTtsAudio(cleanText, accent);
     if (ttsRes) validated = await readValidatedAudioBytes(ttsRes);
@@ -218,6 +248,22 @@ async function serveAudio(
       'cache-control': 'public, max-age=604800, immutable',
     },
   });
+
+  if (audioBucket) {
+    const putPromise = audioBucket
+      .put(r2Key, validated.bytes, {
+        httpMetadata: {
+          contentType: validated.contentType,
+          cacheControl: 'public, max-age=31536000, immutable',
+        },
+      })
+      .catch(() => {});
+    try {
+      c.executionCtx.waitUntil(putPromise);
+    } catch {
+      await putPromise;
+    }
+  }
 
   if (edgeCache) {
     await edgeCache.put(edgeReq, response.clone());
@@ -241,7 +287,7 @@ audioRoutes.get('/tts', async (c) => {
   const accentParam = (c.req.query('accent') || 'uk').toLowerCase();
   const accent: 'en-gb' | 'en-us' =
     accentParam === 'us' || accentParam === 'en-us' ? 'en-us' : 'en-gb';
-  return serveAudio(c.req.url, 'dict', accent, text);
+  return serveAudio(c, 'dict', accent, text);
 });
 
 /**
@@ -255,5 +301,5 @@ audioRoutes.get('/:ref', async (c) => {
     return c.json({ error: 'invalid_audio_ref' }, 400);
   }
 
-  return serveAudio(c.req.url, parsed.kind, parsed.accent, parsed.text);
+  return serveAudio(c, parsed.kind, parsed.accent, parsed.text);
 });

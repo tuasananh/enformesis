@@ -1,6 +1,7 @@
 export interface Bindings {
   USER_DB: D1Database;
   DICT_DB: D1Database;
+  AUDIO_BUCKET?: R2Bucket;
   ASSETS?: Fetcher;
   JWT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
