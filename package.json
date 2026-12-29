@@ -30,6 +30,7 @@
     "db:migrate:remote": "pnpm --filter @enformesis/api db:migrate:remote",
     "db:seed:remote": "pnpm --filter @enformesis/api db:seed:remote",
     "db:backfill:vi-fts:remote": "pnpm --filter @enformesis/api db:backfill:vi-fts:remote",
+    "db:enrich:remote": "pnpm --filter @enformesis/api db:enrich:remote",
     "deploy": "pnpm --filter @enformesis/shared build && pnpm --filter @enformesis/pwa build && pnpm --filter @enformesis/api run deploy"
   },
   "pnpm": {
