@@ -426,20 +426,44 @@ function runStageEnDefs(
   );
 
   const now = Date.now();
+  const encoder = new TextEncoder();
   const batches: string[] = [];
-  const chunkSize = 180;
-  for (let i = 0; i < todo.length; i += chunkSize) {
-    const chunk = todo.slice(i, i + chunkSize);
-    const values = chunk
-      .map(
-        (r) =>
-          `(${sqlLiteral(r.headword)}, ${sqlLiteral(r.defs_json)}, ${sqlLiteral(r.synonyms_json)}, ${now})`,
-      )
-      .join(',\n');
-    batches.push(
-      `INSERT OR IGNORE INTO en_defs_dict (headword, defs_json, synonyms_json, updated_at) VALUES\n${values};`,
-    );
+  const MAX_STMT_BYTES = 60_000;
+  const MAX_FILE_BYTES = 240_000;
+
+  let fileStmts: string[] = [];
+  let fileBytes = 0;
+  let stmtValues: string[] = [];
+  let stmtBytes = 0;
+
+  const flushStmt = () => {
+    if (stmtValues.length === 0) return;
+    const stmt = `INSERT OR IGNORE INTO en_defs_dict (headword, defs_json, synonyms_json, updated_at) VALUES\n${stmtValues.join(',\n')};`;
+    fileStmts.push(stmt);
+    fileBytes += encoder.encode(stmt).byteLength + 1;
+    stmtValues = [];
+    stmtBytes = 0;
+    if (fileBytes >= MAX_FILE_BYTES) {
+      batches.push(fileStmts.join('\n'));
+      fileStmts = [];
+      fileBytes = 0;
+    }
+  };
+
+  for (const r of todo) {
+    const val = `(${sqlLiteral(r.headword)}, ${sqlLiteral(r.defs_json)}, ${sqlLiteral(r.synonyms_json)}, ${now})`;
+    const valBytes = encoder.encode(val).byteLength + 2;
+    if (stmtValues.length > 0 && stmtBytes + valBytes > MAX_STMT_BYTES) {
+      flushStmt();
+    }
+    stmtValues.push(val);
+    stmtBytes += valBytes;
   }
+  flushStmt();
+  if (fileStmts.length > 0) {
+    batches.push(fileStmts.join('\n'));
+  }
+
   return executeBatchedSql(isRemote, 'en-defs', batches, writesSoFar);
 }
 
