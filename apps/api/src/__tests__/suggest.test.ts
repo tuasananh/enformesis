@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { SuggestResponse } from '@enformesis/shared';
+import type { LookupResponse, SuggestResponse } from '@enformesis/shared';
 import { createApp } from '../app.js';
 import type { Bindings } from '../lib/env.js';
 import { createSqliteD1 } from './sqliteD1.js';
@@ -9,7 +9,7 @@ import { createSqliteD1 } from './sqliteD1.js';
 const API_ROOT = resolve(import.meta.dirname, '../..');
 const JWT_SECRET = 'test-secret-key-at-least-32-characters-long';
 
-describe('GET /api/lookup/suggest typeahead prefix autocomplete', () => {
+describe('GET /api/lookup/suggest & Vietnamese-to-English search', () => {
   let env: Bindings;
   let dictRaw: DatabaseSync;
   let app: ReturnType<typeof createApp>;
@@ -24,6 +24,7 @@ describe('GET /api/lookup/suggest typeahead prefix autocomplete', () => {
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),
       resolve(API_ROOT, 'migrations/dict/0002_seed_core_ielts.sql'),
       resolve(API_ROOT, 'migrations/dict/0003_ipa_uk_us.sql'),
+      resolve(API_ROOT, 'migrations/dict/0004_vi_fts5.sql'),
     ]);
     dictRaw = d.raw;
     env = {
@@ -44,12 +45,12 @@ describe('GET /api/lookup/suggest typeahead prefix autocomplete', () => {
     expect((await singleRes.json()) as SuggestResponse).toEqual({ query: 'e', suggestions: [] });
   });
 
-  it('matches en_vi_dict prefixes ranked by exact match then freq_rank', async () => {
+  it('ranks English headword matches ahead of Vietnamese meaning matches for ASCII prefixes', async () => {
     const res = await app.request('/api/lookup/suggest?q=%20DE%20&limit=5', {}, env);
     expect(res.status).toBe(200);
     const data = (await res.json()) as SuggestResponse;
     expect(data.query).toBe('de');
-    expect(data.suggestions.map((s) => s.term)).toEqual([
+    expect(data.suggestions.slice(0, 3).map((s) => s.term)).toEqual([
       'detrimental',
       'deteriorate',
       'deforestation',
@@ -58,8 +59,100 @@ describe('GET /api/lookup/suggest typeahead prefix autocomplete', () => {
       term: 'detrimental',
       pos: 'adjective',
       ipa: '/ˌdet.rɪˈmen.təl/',
+      match_type: 'headword',
     });
     expect(data.suggestions[0]?.vi_preview).toContain('có hại');
+  });
+
+  it('suggests English headwords from Vietnamese queries with and without diacritics (incl. đ/Đ)', async () => {
+    const fullVi = await app.request(
+      `/api/lookup/suggest?q=${encodeURIComponent('làm trầm trọng')}`,
+      {},
+      env,
+    );
+    expect(fullVi.status).toBe(200);
+    const fullViData = (await fullVi.json()) as SuggestResponse;
+    expect(fullViData.suggestions[0]).toMatchObject({
+      term: 'exacerbate',
+      pos: 'verb',
+      match_type: 'vi_meaning',
+    });
+
+    const plainVi = await app.request(
+      `/api/lookup/suggest?q=${encodeURIComponent('dong luc')}`,
+      {},
+      env,
+    );
+    expect(plainVi.status).toBe(200);
+    const plainViData = (await plainVi.json()) as SuggestResponse;
+    expect(plainViData.suggestions[0]).toMatchObject({
+      term: 'incentive',
+      match_type: 'vi_meaning',
+    });
+
+    const benVung = await app.request(
+      `/api/lookup/suggest?q=${encodeURIComponent('ben vung')}`,
+      {},
+      env,
+    );
+    expect(benVung.status).toBe(200);
+    const benVungData = (await benVung.json()) as SuggestResponse;
+    expect(benVungData.suggestions[0]).toMatchObject({
+      term: 'sustainable',
+      match_type: 'vi_meaning',
+    });
+  });
+
+  it('keeps FTS5 Vietnamese index automatically synced on INSERT OR REPLACE into en_vi_dict', async () => {
+    const now = Date.now();
+    dictRaw
+      .prepare(
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+      )
+      .run(
+        'ephemeral',
+        'ephemeral',
+        '/ɪˈfem.ər.əl/',
+        '/ɪˈfem.ər.əl/',
+        JSON.stringify([{ pos: 'adjective', vi: ['ngắn ngủi, phù du'] }]),
+        now,
+      );
+
+    const res = await app.request(
+      `/api/lookup/suggest?q=${encodeURIComponent('ngan ngui')}`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as SuggestResponse;
+    expect(data.suggestions[0]).toMatchObject({
+      term: 'ephemeral',
+      match_type: 'vi_meaning',
+    });
+  });
+
+  it('resolves direct Vietnamese queries in GET /api/lookup to the top English headword', async () => {
+    const viRes = await app.request(
+      `/api/lookup?term=${encodeURIComponent('bền vững')}&offline_only=1`,
+      {},
+      env,
+    );
+    expect(viRes.status).toBe(200);
+    const viData = (await viRes.json()) as LookupResponse;
+    expect(viData.term).toBe('sustainable');
+    expect(viData.lemma).toBe('sustainable');
+    expect(viData.entries[0]?.vi_defs[0]).toContain('bền vững');
+
+    const asciiViRes = await app.request(
+      `/api/lookup?term=${encodeURIComponent('lam tram trong')}&offline_only=1`,
+      {},
+      env,
+    );
+    expect(asciiViRes.status).toBe(200);
+    const asciiViData = (await asciiViRes.json()) as LookupResponse;
+    expect(asciiViData.term).toBe('exacerbate');
+    expect(asciiViData.lemma).toBe('exacerbate');
   });
 
   it('merges non-expired word_cache entries and prioritizes exact headword matches', async () => {
@@ -121,11 +214,14 @@ describe('GET /api/lookup/suggest typeahead prefix autocomplete', () => {
     expect(data.suggestions[0]?.vi_preview).toBe('a former partner');
   });
 
-  it('respects the max limit clamp of 10 and handles SQL wildcard characters safely', async () => {
-    const res = await app.request('/api/lookup/suggest?q=d%25&limit=99', {}, env);
+  it('handles FTS5 syntax / SQL wildcard characters safely', async () => {
+    const res = await app.request(
+      `/api/lookup/suggest?q=${encodeURIComponent('d%" OR *')}&limit=99`,
+      {},
+      env,
+    );
     expect(res.status).toBe(200);
     const data = (await res.json()) as SuggestResponse;
-    expect(data.query).toBe('d%');
     expect(data.suggestions).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import {
   buildAudioRef,
   computeContextHash,
   EnrichRequestSchema,
+  hasVietnameseDiacritics,
   normalizeTermKey,
   type EnrichResponse,
   type LookupPosEntry,
@@ -19,7 +20,7 @@ import {
   reserveAiQuota,
   type EnViSense,
 } from './lookup/providers.js';
-import { handleSuggest } from './lookup/suggest.js';
+import { findBestEnViRowForVietnamese, handleSuggest } from './lookup/suggest.js';
 
 export const lookupRoutes = new Hono<AppEnv>();
 
@@ -41,14 +42,14 @@ lookupRoutes.get('/', async (c) => {
   }
 
   const cacheKey = normalizeTermKey(rawTerm);
-  const lower = rawTerm.toLowerCase();
+  const rawLower = rawTerm.toLowerCase();
   const skipExternal = c.req.query('offline_only') === '1';
 
   // Edge Cache check (available in Cloudflare Workers runtime)
   const edgeCache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheUrl = new URL(c.req.url);
-  cacheUrl.search = `?v=3&k=${encodeURIComponent(cacheKey)}`;
+  cacheUrl.search = `?v=4&k=${encodeURIComponent(cacheKey)}`;
   const edgeCacheReq = new Request(cacheUrl.toString(), { method: 'GET' });
   if (edgeCache && !skipExternal) {
     const cachedRes = await edgeCache.match(edgeCacheReq);
@@ -94,6 +95,12 @@ lookupRoutes.get('/', async (c) => {
     }
     return res;
   }
+
+  // If the input clearly contains Vietnamese diacritics, resolve directly via FTS5 VI -> EN index
+  const viDirectRow = hasVietnameseDiacritics(rawTerm)
+    ? await findBestEnViRowForVietnamese(c.env.DICT_DB, rawTerm)
+    : null;
+  const lower = viDirectRow?.headword ?? rawLower;
 
   // Step 1: Resolve inflection -> lemma via DICT_DB.lemma_inflections (1 read)
   const inflectionRow = await c.env.DICT_DB.prepare(
@@ -155,16 +162,41 @@ lookupRoutes.get('/', async (c) => {
   const dictIpaUk = ipaRow?.ipa?.trim() || '';
   const dictIpaUs = ipaRow?.ipa_us?.trim() || '';
 
-  // Step 3: Fetch EN-EN + IPA + UK/US audio from Free Dictionary API (unless offline_only)
-  const freeDict = skipExternal ? null : await fetchFreeDictionary(resolvedLemma ?? lower);
+  // Step 3: Fetch EN-EN + IPA + UK/US audio from Free Dictionary API (unless offline_only or unresolved VI)
+  const skipFreeDictForUnresolvedVi = hasVietnameseDiacritics(rawTerm) && !viDirectRow;
+  let effectiveLemma = resolvedLemma;
+  let effectiveDisplay = enViResult?.display_word ?? rawTerm;
+  let effectiveSenses = enViSenses;
+  let effectiveIpaUk = dictIpaUk;
+  let effectiveIpaUs = dictIpaUs;
+  let freeDict =
+    skipExternal || skipFreeDictForUnresolvedVi
+      ? null
+      : await fetchFreeDictionary(resolvedLemma ?? lower);
+
+  // Fallback for diacritic-free Vietnamese queries (e.g. "ben vung", "lam tram trong")
+  if (!freeDict && effectiveSenses.length === 0 && !viDirectRow) {
+    const viRow = await findBestEnViRowForVietnamese(c.env.DICT_DB, rawTerm);
+    if (viRow) {
+      effectiveLemma = viRow.headword;
+      effectiveDisplay = viRow.display_word;
+      effectiveSenses = JSON.parse(viRow.senses_json) as EnViSense[];
+      effectiveIpaUk = viRow.ipa?.trim() || '';
+      effectiveIpaUs = viRow.ipa_us?.trim() || '';
+      freeDict = skipExternal ? null : await fetchFreeDictionary(viRow.headword);
+    }
+  }
 
   const mergedEntries: LookupPosEntry[] = [];
   if (freeDict && freeDict.entries.length > 0) {
     for (const entry of freeDict.entries) {
-      const matchingVi = enViSenses.find((s) => s.pos.toLowerCase() === entry.pos.toLowerCase());
-      const fallbackVi = !matchingVi && enViSenses.length === 1 ? enViSenses[0] : undefined;
-      const ipaUk = entry.ipa_uk || dictIpaUk || entry.ipa_us || dictIpaUs;
-      const ipaUs = entry.ipa_us || dictIpaUs || entry.ipa_uk || dictIpaUk;
+      const matchingVi = effectiveSenses.find(
+        (s) => s.pos.toLowerCase() === entry.pos.toLowerCase(),
+      );
+      const fallbackVi =
+        !matchingVi && effectiveSenses.length === 1 ? effectiveSenses[0] : undefined;
+      const ipaUk = entry.ipa_uk || effectiveIpaUk || entry.ipa_us || effectiveIpaUs;
+      const ipaUs = entry.ipa_us || effectiveIpaUs || entry.ipa_uk || effectiveIpaUk;
       mergedEntries.push({
         ...entry,
         ipa_uk: ipaUk,
@@ -172,14 +204,14 @@ lookupRoutes.get('/', async (c) => {
         vi_defs: (matchingVi ?? fallbackVi)?.vi ?? [],
       });
     }
-  } else if (enViSenses.length > 0) {
-    for (const sense of enViSenses) {
+  } else if (effectiveSenses.length > 0) {
+    for (const sense of effectiveSenses) {
       mergedEntries.push({
         pos: sense.pos,
-        ipa_uk: dictIpaUk || dictIpaUs,
-        ipa_us: dictIpaUs || dictIpaUk,
-        audio_uk_ref: buildAudioRef('en-gb', resolvedLemma ?? lower),
-        audio_us_ref: buildAudioRef('en-us', resolvedLemma ?? lower),
+        ipa_uk: effectiveIpaUk || effectiveIpaUs,
+        ipa_us: effectiveIpaUs || effectiveIpaUk,
+        audio_uk_ref: buildAudioRef('en-gb', effectiveLemma ?? lower),
+        audio_us_ref: buildAudioRef('en-us', effectiveLemma ?? lower),
         en_defs: [],
         vi_defs: sense.vi,
         examples: sense.examples ?? [],
@@ -192,7 +224,7 @@ lookupRoutes.get('/', async (c) => {
     const missPayload: LookupResponse = {
       cache_key: cacheKey,
       term: rawTerm,
-      lemma: resolvedLemma,
+      lemma: effectiveLemma,
       entries: [],
       collocations: [],
       ielts_synonyms: [],
@@ -229,8 +261,8 @@ lookupRoutes.get('/', async (c) => {
   )
     .bind(
       cacheKey,
-      resolvedLemma,
-      enViResult?.display_word ?? rawTerm,
+      effectiveLemma,
+      effectiveDisplay,
       JSON.stringify(mergedEntries),
       JSON.stringify(synonyms),
       sourceTier,
@@ -242,8 +274,8 @@ lookupRoutes.get('/', async (c) => {
 
   const payload: LookupResponse = {
     cache_key: cacheKey,
-    term: enViResult?.display_word ?? rawTerm,
-    lemma: resolvedLemma,
+    term: effectiveDisplay,
+    lemma: effectiveLemma,
     entries: mergedEntries,
     collocations: [],
     ielts_synonyms: synonyms,
