@@ -3,6 +3,7 @@ import {
   resolveCanonicalCaptureTerm,
   type EnrichResponse,
 } from '@enformesis/shared';
+import { renderPopoverContextSection } from './popoverContext';
 import {
   buildBreadcrumbs,
   extractRootHint,
@@ -221,9 +222,15 @@ export interface RenderBodyOptions {
   settings: ExtensionSettings;
   shadow: ShadowRoot;
   thinkingMeta: Map<number, { startedAt: number; verb: string }>;
+  isEditingContext: boolean;
   canClickNow: () => boolean;
   onPlayAudio: (audioBtn: HTMLButtonElement, accentLabel: string) => void;
   onDrillWord: (word: string, contextSentence: string) => void;
+  onStartEditContext: () => void;
+  onFinishEditContext: () => void;
+  onDraftContext: (value: string) => void;
+  onCommitContext: (value: string, closeEditor: boolean) => void;
+  onStartGrabContext: () => void;
 }
 
 export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null {
@@ -326,25 +333,17 @@ export function renderPopoverBody(opts: RenderBodyOptions): (() => void) | null 
     body.appendChild(errEl);
   }
 
-  if (frame.contextSentence) {
-    if (frame.parentTerm) {
-      const ctxWrap = document.createElement('div');
-      ctxWrap.className = 'enf-ctx-wrap';
-      const label = document.createElement('p');
-      label.className = 'enf-ctx-label';
-      label.textContent = `From “${frame.parentTerm}”:`;
-      const ctxEl = document.createElement('p');
-      ctxEl.className = 'enf-ctx';
-      ctxEl.textContent = `“${frame.contextSentence}”`;
-      ctxWrap.append(label, ctxEl);
-      body.appendChild(ctxWrap);
-    } else {
-      const ctxEl = document.createElement('p');
-      ctxEl.className = 'enf-ctx';
-      ctxEl.textContent = `“${frame.contextSentence}”`;
-      body.appendChild(ctxEl);
-    }
-  }
+  body.appendChild(
+    renderPopoverContextSection({
+      frame,
+      isEditing: opts.isEditingContext,
+      onStartEdit: opts.onStartEditContext,
+      onFinishEdit: opts.onFinishEditContext,
+      onDraftContext: opts.onDraftContext,
+      onCommitContext: opts.onCommitContext,
+      onStartGrab: opts.onStartGrabContext,
+    }),
+  );
 
   if (frame.aiState === 'loading') {
     const meta = thinkingMeta.get(frame.id) ?? {

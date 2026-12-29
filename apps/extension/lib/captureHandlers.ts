@@ -5,6 +5,7 @@ import {
   extractClozeSurfaceForm,
   generateCardsForVocab,
   isSafeHttpUrl,
+  isWeakContextSentence,
   normalizeCanonicalSourceId,
   normalizeTermKey,
   resolveCanonicalCaptureTerm,
@@ -92,12 +93,9 @@ export async function handleCaptureVocab(
     vi_meaning: (msg.viMeaning ?? firstPos?.vi_defs.join('; ') ?? '').slice(0, 1000),
     accepted_answers: [],
     context_sentence: contextSentence,
-    cloze_surface_form: extractClozeSurfaceForm(
-      contextSentence,
-      term,
-      lemma,
-      canonical.surfaceForm,
-    ),
+    cloze_surface_form: isWeakContextSentence(contextSentence, term, lemma)
+      ? null
+      : extractClozeSurfaceForm(contextSentence, term, lemma, canonical.surfaceForm),
     source_site: cleanSourceSite,
     source_title: msg.sourceTitle.slice(0, 250),
     source_canonical_id: normalizeCanonicalSourceId(safeUrl),

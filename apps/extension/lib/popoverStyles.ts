@@ -169,20 +169,150 @@ export const POPOVER_CSS = `
     margin: 0; padding: 7px 10px; border-radius: 10px;
     background: #EEF2FF; color: #312E81; font-weight: 500;
   }
-  .enf-ctx-wrap {
+  .enf-ctx-box {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
+    padding: 7px 9px;
+    border-radius: 10px;
+    background: #F5F5F4;
+    border: 1px solid #E7E5E4;
+  }
+  .enf-ctx-box-weak {
+    background: #FFFBEB;
+    border-color: #FDE68A;
+  }
+  .enf-ctx-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
   }
   .enf-ctx-label {
     margin: 0;
     font-size: 10.5px;
     font-weight: 600;
     color: #78716C;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .enf-ctx-label-warn {
+    color: #B45309;
+  }
+  .enf-ctx-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .enf-ctx-btn {
+    border: 1px solid #D6D3D1;
+    background: #FFFFFF;
+    color: #44403C;
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+  .enf-ctx-btn:hover {
+    background: #EEF2FF;
+    border-color: #A5B4FC;
+    color: #3730A3;
+  }
+  .enf-ctx-btn-accent {
+    background: #3730A3;
+    border-color: #3730A3;
+    color: #FFFFFF;
+  }
+  .enf-ctx-btn-accent:hover {
+    background: #312E81;
+    border-color: #312E81;
+    color: #FFFFFF;
   }
   .enf-ctx {
     margin: 0; font-family: Georgia, serif; font-style: italic;
     font-size: 12px; color: #57534E;
+  }
+  .enf-ctx-editable {
+    cursor: text;
+    border-radius: 6px;
+    transition: background-color 0.12s ease;
+  }
+  .enf-ctx-editable:hover {
+    background: rgba(55, 48, 163, 0.06);
+  }
+  .enf-ctx-hint {
+    margin: 0;
+    font-size: 11px;
+    color: #78716C;
+    line-height: 1.35;
+  }
+  .enf-ctx-input {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    min-height: 54px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid #A5B4FC;
+    background: #FFFFFF;
+    color: #1C1917;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    outline: none;
+  }
+  .enf-ctx-input:focus {
+    border-color: #3730A3;
+    box-shadow: 0 0 0 2px rgba(55, 48, 163, 0.14);
+  }
+  .enf-grab-bar {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2147483647;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: #3730A3;
+    color: #FAF9F5;
+    box-shadow: 0 12px 28px rgba(28, 25, 23, 0.28);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+  .enf-grab-dot {
+    color: #C7D2FE;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .enf-grab-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .enf-grab-cancel {
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .enf-grab-cancel:hover {
+    background: rgba(255, 255, 255, 0.26);
   }
   .enf-empty {
     margin: 0;

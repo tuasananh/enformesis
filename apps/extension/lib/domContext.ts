@@ -356,3 +356,21 @@ export function extractContextSentenceFromRange(
 
   return extractSurroundingSentence(fullText, start, end, maxLength, nonBreakingRanges);
 }
+
+/**
+ * Extracts clean text for an arbitrary user-dragged DOM selection Range, preserving
+ * MathJax/KaTeX/MathML expressions without duplication and normalizing whitespace.
+ */
+export function extractSelectedTextFromRange(range: Range, maxLength: number = 600): string {
+  const container = range.commonAncestorContainer;
+  const rootEl = isElement(container) ? container : container.parentElement;
+  if (rootEl) {
+    const { fullText, selectionStart, selectionEnd } = extractBlockTextWithSelection(rootEl, range);
+    if (selectionStart >= 0 && selectionEnd > selectionStart) {
+      const sliced = fullText.slice(selectionStart, selectionEnd).replace(/\s+/g, ' ').trim();
+      if (sliced) return sliced.slice(0, maxLength);
+    }
+  }
+  const fallback = typeof range.toString === 'function' ? range.toString() : '';
+  return fallback.replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}

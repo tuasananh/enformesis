@@ -1,6 +1,12 @@
 import { extractContextSentenceFromRange } from '../lib/domContext';
 import { FOCUS_MODE_STORAGE_KEY, isCurrentTabFocusActive } from '../lib/focusMode';
-import { closePopover, getPopoverHost, openLookupPopover } from '../lib/popover';
+import {
+  closePopover,
+  getPopoverHost,
+  handlePopoverEscape,
+  isPopoverGrabbingContext,
+  openLookupPopover,
+} from '../lib/popover';
 import { readSettings } from '../lib/storage';
 
 const YOUTUBE_CAPTION_SELECTOR = '.ytp-caption-segment, ytd-transcript-segment-renderer';
@@ -9,6 +15,7 @@ export default defineContentScript({
   matches: ['<all_urls>'],
   main() {
     document.addEventListener('mousedown', (e) => {
+      if (isPopoverGrabbingContext()) return;
       const host = getPopoverHost();
       if (host && !e.composedPath().includes(host)) {
         closePopover();
@@ -16,7 +23,9 @@ export default defineContentScript({
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closePopover();
+      if (e.key === 'Escape' && getPopoverHost()) {
+        handlePopoverEscape();
+      }
     });
 
     chrome.storage?.onChanged?.addListener((changes, areaName) => {
@@ -28,6 +37,7 @@ export default defineContentScript({
     });
 
     const handleDblClick = async (e: MouseEvent) => {
+      if (isPopoverGrabbingContext()) return;
       const host = getPopoverHost();
       if (host && e.composedPath().includes(host)) return;
 

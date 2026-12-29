@@ -1,10 +1,12 @@
 import { pickRandomThinkingVerb, resolveCanonicalCaptureTerm } from '@enformesis/shared';
 import { playPronunciation } from './audioPlayer';
+import { extractSelectedTextFromRange } from './domContext';
 import type {
   CaptureMessageResponse,
   EnrichMessageResponse,
   LookupMessageResponse,
 } from './messages';
+import { createContextGrabBar } from './popoverContext';
 import {
   createLookupFrame,
   jumpToLookupFrame,
@@ -27,10 +29,23 @@ import { readSettings } from './storage';
 const HOST_ID = 'enformesis-popover-host';
 const NAV_CLICK_COOLDOWN_MS = 320;
 let activeCleanup: (() => void) | null = null;
+let activeGrabbing = false;
+let activeEscapeHandler: (() => boolean) | null = null;
+
+export function isPopoverGrabbingContext(): boolean {
+  return activeGrabbing;
+}
+
+export function handlePopoverEscape(): void {
+  if (activeEscapeHandler?.()) return;
+  closePopover();
+}
 
 export function closePopover() {
   activeCleanup?.();
   activeCleanup = null;
+  activeGrabbing = false;
+  activeEscapeHandler = null;
   document.getElementById(HOST_ID)?.remove();
 }
 
@@ -69,6 +84,9 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   let closed = false;
   let lastNavigatedAt = 0;
   let thinkingCleanup: (() => void) | null = null;
+  let editingContextFrameId: number | null = null;
+  let grabBarEl: HTMLDivElement | null = null;
+  let grabCleanup: (() => void) | null = null;
   const thinkingMeta = new Map<number, { startedAt: number; verb: string }>();
 
   const rootFrame = createLookupFrame({
@@ -115,6 +133,60 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     thinkingCleanup = null;
   };
 
+  const applyContextDraft = (frame: LookupFrame, rawValue: string) => {
+    const nextValue = rawValue.slice(0, 600);
+    if (frame.contextSentence === nextValue) return;
+    frame.contextSentence = nextValue;
+    if (frame.aiState === 'done') {
+      frame.aiState = 'idle';
+      frame.aiResult = null;
+    }
+    frame.errorMessage = null;
+    frame.statusMessage = null;
+  };
+
+  const stopGrabMode = (restoreCard: boolean) => {
+    grabCleanup?.();
+    grabCleanup = null;
+    activeGrabbing = false;
+    grabBarEl?.remove();
+    grabBarEl = null;
+    if (restoreCard && !closed) {
+      card.hidden = false;
+      renderCurrentFrame();
+      positioner.update(false);
+    }
+  };
+
+  const startGrabMode = () => {
+    if (closed || activeGrabbing) return;
+    hasUserInteracted = true;
+    editingContextFrameId = null;
+    activeGrabbing = true;
+    card.hidden = true;
+    window.getSelection()?.removeAllRanges();
+
+    const targetFrame = getCurrentFrame();
+    grabBarEl = createContextGrabBar(targetFrame.term, () => stopGrabMode(true));
+    shadow.appendChild(grabBarEl);
+
+    const onGrabMouseUp = (e: MouseEvent) => {
+      if (closed || !activeGrabbing) return;
+      if (e.composedPath().includes(host)) return;
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+      const grabbed = extractSelectedTextFromRange(sel.getRangeAt(0));
+      if (!grabbed) return;
+      applyContextDraft(getCurrentFrame(), grabbed);
+      stopGrabMode(true);
+    };
+
+    document.addEventListener('mouseup', onGrabMouseUp);
+    grabCleanup = () => {
+      document.removeEventListener('mouseup', onGrabMouseUp);
+    };
+  };
+
   const fetchLookupForFrame = async (frame: LookupFrame) => {
     let lookupRes: LookupMessageResponse;
     try {
@@ -149,6 +221,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     if (!result.navigated) return;
 
     stack = result.stack;
+    editingContextFrameId = null;
     hasUserInteracted = true;
     lastNavigatedAt = Date.now();
     renderCurrentFrame();
@@ -159,6 +232,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     const next = popLookupFrame(stack);
     if (next === stack) return;
     stack = next;
+    editingContextFrameId = null;
     hasUserInteracted = true;
     lastNavigatedAt = Date.now();
     renderCurrentFrame();
@@ -168,12 +242,14 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     const next = jumpToLookupFrame(stack, index);
     if (next === stack) return;
     stack = next;
+    editingContextFrameId = null;
     hasUserInteracted = true;
     lastNavigatedAt = Date.now();
     renderCurrentFrame();
   };
 
   body.addEventListener('dblclick', (e) => {
+    if (isEditableTarget(e.target)) return;
     e.stopPropagation();
     const selected = normalizeLookupTerm(getSelectionTextInShadow(shadow));
     if (!selected) return;
@@ -183,7 +259,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   });
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (closed || stack.length <= 1) return;
+    if (closed || activeGrabbing || editingContextFrameId !== null || stack.length <= 1) return;
     if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
     if (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft')) {
       e.preventDefault();
@@ -192,8 +268,22 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   };
   document.addEventListener('keydown', handleKeyDown);
 
+  activeEscapeHandler = () => {
+    if (activeGrabbing) {
+      stopGrabMode(true);
+      return true;
+    }
+    if (editingContextFrameId !== null) {
+      editingContextFrameId = null;
+      renderCurrentFrame();
+      return true;
+    }
+    return false;
+  };
+
   activeCleanup = () => {
     closed = true;
+    stopGrabMode(false);
     stopThinkingUi();
     positioner.disconnect();
     document.removeEventListener('keydown', handleKeyDown);
@@ -201,9 +291,12 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
 
   const runAiEnrichment = async (frame: LookupFrame) => {
     hasUserInteracted = true;
-    if (!frame.contextSentence) {
+    editingContextFrameId = null;
+    const cleanContext = frame.contextSentence.trim();
+    frame.contextSentence = cleanContext;
+    if (!cleanContext) {
       frame.errorMessage = null;
-      frame.statusMessage = 'Highlight inside a sentence for AI context.';
+      frame.statusMessage = 'Grab or add a context sentence first for AI explanation.';
       renderCurrentFrame();
       return;
     }
@@ -240,6 +333,8 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
 
   const handleSave = async (frame: LookupFrame, keepExactForm = false) => {
     hasUserInteracted = true;
+    editingContextFrameId = null;
+    frame.contextSentence = frame.contextSentence.trim();
     frame.saveLabel = 'Saving…';
     renderCurrentFrame();
     const res = (await chrome.runtime.sendMessage({
@@ -295,6 +390,7 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
       settings,
       shadow,
       thinkingMeta,
+      isEditingContext: editingContextFrameId === frame.id,
       canClickNow,
       onPlayAudio: (audioBtn, accentLabel) => {
         audioBtn.disabled = true;
@@ -311,6 +407,28 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
         });
       },
       onDrillWord: drillIntoWord,
+      onStartEditContext: () => {
+        hasUserInteracted = true;
+        editingContextFrameId = frame.id;
+        renderCurrentFrame();
+      },
+      onFinishEditContext: () => {
+        hasUserInteracted = true;
+        frame.contextSentence = frame.contextSentence.trim();
+        editingContextFrameId = null;
+        renderCurrentFrame();
+      },
+      onDraftContext: (value) => {
+        hasUserInteracted = true;
+        applyContextDraft(frame, value);
+      },
+      onCommitContext: (value, closeEditor) => {
+        hasUserInteracted = true;
+        applyContextDraft(frame, value.trim());
+        if (closeEditor) editingContextFrameId = null;
+        renderCurrentFrame();
+      },
+      onStartGrabContext: startGrabMode,
     });
 
     actions.replaceChildren();

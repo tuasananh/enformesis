@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractContextSentenceFromRange } from '../domContext';
+import { extractContextSentenceFromRange, extractSelectedTextFromRange } from '../domContext';
 
 interface FakeNode {
   readonly nodeType: number;
@@ -278,5 +278,38 @@ describe('extractContextSentenceFromRange', () => {
     expect(extractContextSentenceFromRange(rangeInText(tail, 'conjecture'), 'conjecture')).toBe(
       'After n! Years later, the conjecture remained open.',
     );
+  });
+
+  it('extracts clean text from an arbitrary manual grab Range spanning MathJax nodes', () => {
+    const startText = new FakeText('First, compute ');
+    const endText = new FakeText(' in linear time for all queries.');
+    const p = el('p', {}, [
+      startText,
+      el('span', { class: 'MathJax_Preview' }, ['O(n)']),
+      el('span', { class: 'MathJax' }, [
+        el('nobr', { 'aria-hidden': 'true' }, ['O(n)']),
+        el('span', { class: 'MJX_Assistive_MathML' }, [
+          el('math', {}, [
+            el('mi', {}, ['O']),
+            el('mo', {}, ['(']),
+            el('mi', {}, ['n']),
+            el('mo', {}, [')']),
+          ]),
+        ]),
+      ]),
+      el('script', { type: 'math/tex' }, ['O(n)']),
+      endText,
+    ]);
+
+    const manualRange = {
+      commonAncestorContainer: p as unknown as Node,
+      startContainer: startText as unknown as Node,
+      startOffset: 0,
+      endContainer: endText as unknown as Node,
+      endOffset: ' in linear time'.length,
+      toString: () => 'fallback',
+    } as Range;
+
+    expect(extractSelectedTextFromRange(manualRange)).toBe('First, compute O(n) in linear time');
   });
 });

@@ -1,5 +1,10 @@
 import { FOCUS_MODE_STORAGE_KEY, isCurrentTabFocusActive } from '../lib/focusMode';
-import { closePopover, getPopoverHost, openLookupPopover } from '../lib/popover';
+import {
+  closePopover,
+  getPopoverHost,
+  isPopoverGrabbingContext,
+  openLookupPopover,
+} from '../lib/popover';
 import { readSettings } from '../lib/storage';
 
 /**
@@ -20,6 +25,7 @@ export default defineContentScript({
     });
 
     const handleCaptionDblClick = async (e: MouseEvent) => {
+      if (isPopoverGrabbingContext()) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
 

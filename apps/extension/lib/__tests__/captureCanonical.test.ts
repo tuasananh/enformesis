@@ -158,4 +158,34 @@ describe('Extension canonical base-form capture & exact-form opt-out', () => {
       cloze_surface_form: 'striking',
     });
   });
+
+  it('skips blank-only Cloze card generation when captured context is just a bare heading word', async () => {
+    let sentEntry: VocabEntry | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+      const parsed = JSON.parse(rawBody) as { entry: VocabEntry };
+      sentEntry = parsed.entry;
+      return new Response(
+        JSON.stringify({ ok: true, kind: 'vocab', id: parsed.entry.id, headSeq: 4, idRemap: {} }),
+        { status: 201, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const res = (await dispatchExtMessage({
+      type: 'CAPTURE_VOCAB',
+      term: 'Implementation',
+      lookup: null,
+      contextSentence: 'Implementation',
+      sourceSite: 'codeforces.com',
+      sourceTitle: 'Editorial',
+      sourceUrl: 'https://codeforces.com/blog/entry/1',
+    })) as CaptureMessageResponse;
+
+    expect(res).toMatchObject({ ok: true, synced: true, cardCount: 2 });
+    expect(sentEntry).toMatchObject({
+      term: 'Implementation',
+      context_sentence: 'Implementation',
+      cloze_surface_form: null,
+    });
+  });
 });
