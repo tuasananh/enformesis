@@ -214,6 +214,77 @@ describe('GET /api/lookup/suggest & Vietnamese-to-English search', () => {
     expect(data.suggestions[0]?.vi_preview).toBe('a former partner');
   });
 
+  it('skips empty IPA-only rows in prefix suggest and ranks exact primary Vietnamese glosses first', async () => {
+    const now = Date.now();
+    // Empty IPA-only inflection row (e.g. exacted) should not appear in autocomplete
+    dictRaw
+      .prepare(
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, '[]', NULL, ?)`,
+      )
+      .run('exalted', 'exalted', '/ɪɡˈzɔːl.tɪd/', '/ɪɡˈzɔːl.tɪd/', now);
+
+    // Rich common entry ("sun") vs short obscure entry ("heliacal")
+    dictRaw
+      .prepare(
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+      )
+      .run(
+        'sun',
+        'sun',
+        '/sʌn/',
+        '/sʌn/',
+        JSON.stringify([
+          {
+            pos: 'noun',
+            vi: [
+              'mặt trời',
+              'ánh nắng, ánh sáng mặt trời',
+              'sự sưởi nắng, sự phơi nắng',
+              'ngôi sao trung tâm của một hệ hành tinh',
+            ],
+          },
+          { pos: 'verb', vi: ['phơi nắng, sưởi nắng'] },
+        ]),
+        now,
+      );
+    dictRaw
+      .prepare(
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+      )
+      .run(
+        'heliacal',
+        'heliacal',
+        '/hɪˈlaɪ.ə.kəl/',
+        '/hɪˈlaɪ.ə.kəl/',
+        JSON.stringify([{ pos: 'adjective', vi: ['(thuộc) mặt trời'] }]),
+        now,
+      );
+
+    const exRes = await app.request('/api/lookup/suggest?q=exal', {}, env);
+    expect(exRes.status).toBe(200);
+    expect(((await exRes.json()) as SuggestResponse).suggestions).toEqual([]);
+
+    const sunRes = await app.request(
+      `/api/lookup/suggest?q=${encodeURIComponent('mat troi')}`,
+      {},
+      env,
+    );
+    expect(sunRes.status).toBe(200);
+    const sunData = (await sunRes.json()) as SuggestResponse;
+    expect(sunData.suggestions[0]?.term).toBe('sun');
+
+    const directRes = await app.request(
+      `/api/lookup?term=${encodeURIComponent('mặt trời')}&offline_only=1`,
+      {},
+      env,
+    );
+    expect(directRes.status).toBe(200);
+    expect(((await directRes.json()) as LookupResponse).term).toBe('sun');
+  });
+
   it('handles FTS5 syntax / SQL wildcard characters safely', async () => {
     const res = await app.request(
       `/api/lookup/suggest?q=${encodeURIComponent('d%" OR *')}&limit=99`,
