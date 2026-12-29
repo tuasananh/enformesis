@@ -18,7 +18,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-type StageName = 'metadata' | 'collocations' | 'skypedia-upgrade' | 'en-defs';
+type StageName =
+  'metadata' | 'collocations' | 'collocations-upsert' | 'skypedia-upgrade' | 'en-defs';
 
 interface WranglerD1Result<T = Record<string, unknown>> {
   results: T[];
@@ -289,6 +290,33 @@ function runStageCollocations(
   return executeBatchedSql(isRemote, 'collocations', batches, writesSoFar);
 }
 
+function runStageCollocationsUpsert(
+  isRemote: boolean,
+  prepDir: string,
+  writesSoFar: number,
+): { writes: number; rejected: boolean } {
+  console.log('[enrich-lexical] === Stage: word_collocations Pearson ACL upsert ===');
+  const aclCols = JSON.parse(
+    readFileSync(join(prepDir, 'collocations_acl_upsert.json'), 'utf8'),
+  ) as Record<string, string[]>;
+  const todo = Object.entries(aclCols).filter(([, cols]) => Array.isArray(cols) && cols.length > 0);
+  console.log(`[enrich-lexical] collocations-upsert: ${todo.length} ACL headwords to upsert`);
+
+  const now = Date.now();
+  const batches: string[] = [];
+  const chunkSize = 250;
+  for (let i = 0; i < todo.length; i += chunkSize) {
+    const chunk = todo.slice(i, i + chunkSize);
+    const values = chunk
+      .map(([hw, cols]) => `(${sqlLiteral(hw)}, ${sqlLiteral(JSON.stringify(cols))}, ${now})`)
+      .join(',\n');
+    batches.push(
+      `INSERT OR REPLACE INTO word_collocations (headword, collocations_json, updated_at) VALUES\n${values};`,
+    );
+  }
+  return executeBatchedSql(isRemote, 'collocations-upsert', batches, writesSoFar);
+}
+
 function loadSkypediaSensesByHeadword(dbPath: string): Map<string, string> {
   const db = new DatabaseSync(dbPath, { open: true, readOnly: true });
   const sensesByWordId = new Map<
@@ -489,6 +517,8 @@ function main() {
         res = runStageMetadata(isRemote, prepDir, totalWrites);
       } else if (stage === 'collocations') {
         res = runStageCollocations(isRemote, prepDir, totalWrites);
+      } else if (stage === 'collocations-upsert') {
+        res = runStageCollocationsUpsert(isRemote, prepDir, totalWrites);
       } else if (stage === 'skypedia-upgrade') {
         res = runStageSkypediaUpgrade(isRemote, dataDir, totalWrites);
       } else if (stage === 'en-defs') {
