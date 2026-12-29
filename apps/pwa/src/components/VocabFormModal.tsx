@@ -10,7 +10,9 @@ import {
 } from '@enformesis/shared';
 import { db, saveVocabOffline, updateVocabOffline } from '../db/dexie';
 import { fetchWithRefresh } from '../lib/apiClient';
+import { useUiStore } from '../store/uiStore';
 import { scheduleDebouncedSync } from '../sync/syncEngine';
+import { TermAutocompleteInput } from './TermAutocompleteInput';
 
 interface VocabFormModalProps {
   userId: string;
@@ -20,6 +22,7 @@ interface VocabFormModalProps {
 }
 
 export function VocabFormModal({ userId, editingEntry, onClose, onToast }: VocabFormModalProps) {
+  const showVietnamese = useUiStore((s) => s.showVietnamese);
   const [term, setTerm] = useState(editingEntry?.term ?? '');
   const [lemma, setLemma] = useState<string | null>(editingEntry?.lemma ?? null);
   const [surfaceForm, setSurfaceForm] = useState<string | null>(
@@ -53,8 +56,8 @@ export function VocabFormModal({ userId, editingEntry, onClose, onToast }: Vocab
     return () => window.clearInterval(id);
   }, [enriching]);
 
-  const handleLookup = async () => {
-    const rawTerm = term.trim();
+  const handleLookup = async (overrideTerm?: string) => {
+    const rawTerm = (overrideTerm ?? term).trim();
     if (!rawTerm) return;
     setLookingUp(true);
     try {
@@ -239,16 +242,18 @@ export function VocabFormModal({ userId, editingEntry, onClose, onToast }: Vocab
         >
           <div className="space-y-1.5">
             <div className="flex gap-2">
-              <input
-                type="text"
-                required
+              <TermAutocompleteInput
                 value={term}
-                onChange={(e) => {
-                  setTerm(e.target.value);
+                showVietnamese={showVietnamese}
+                onChange={(next) => {
+                  setTerm(next);
                   setLemmatizedNotice(null);
                 }}
-                placeholder="Word or phrase (e.g. exacerbate)"
-                className="flex-1 rounded-xl border border-stone-200 bg-paper px-3.5 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+                onSelectSuggestion={(selected) => {
+                  setTerm(selected);
+                  setLemmatizedNotice(null);
+                  void handleLookup(selected);
+                }}
               />
               <button
                 type="button"
