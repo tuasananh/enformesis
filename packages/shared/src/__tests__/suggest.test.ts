@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildFtsPrefixQuery,
   computePrefixUpperBound,
+  foldVietnameseDiacritics,
+  hasVietnameseDiacritics,
   normalizeSuggestQuery,
   splitPrefixHighlight,
+  splitVietnameseHighlight,
   SuggestResponseSchema,
 } from '../index.js';
 
@@ -11,6 +15,24 @@ describe('typeahead suggest helpers & schemas', () => {
     expect(normalizeSuggestQuery('  ExAcEr   Bate  ')).toBe('exacer bate');
     expect(normalizeSuggestQuery('a'.repeat(100)).length).toBe(60);
     expect(normalizeSuggestQuery('   ')).toBe('');
+  });
+
+  it('folds Vietnamese diacritics including đ/Đ and detects diacritic queries', () => {
+    expect(foldVietnameseDiacritics('Động lực, làm trầm trọng thêm')).toBe(
+      'dong luc, lam tram trong them',
+    );
+    expect(foldVietnameseDiacritics('Bền vững — chỗ ở')).toBe('ben vung — cho o');
+    expect(hasVietnameseDiacritics('bền vững')).toBe(true);
+    expect(hasVietnameseDiacritics('động lực')).toBe(true);
+    expect(hasVietnameseDiacritics('ben vung')).toBe(false);
+    expect(hasVietnameseDiacritics('exacerbate')).toBe(false);
+  });
+
+  it('builds injection-safe FTS5 prefix queries', () => {
+    expect(buildFtsPrefixQuery('làm trầm trọng')).toBe('"lam"* "tram"* "trong"*');
+    expect(buildFtsPrefixQuery('động lực" OR 1=1;')).toBe('"dong"* "luc"* "or"* "1"* "1"*');
+    expect(buildFtsPrefixQuery('a')).toBeNull();
+    expect(buildFtsPrefixQuery('   ')).toBeNull();
   });
 
   it('computes strict binary upper bounds for B-tree prefix range scans', () => {
@@ -43,6 +65,15 @@ describe('typeahead suggest helpers & schemas', () => {
     });
   });
 
+  it('highlights Vietnamese tokens diacritic-insensitively while preserving original text', () => {
+    const segs = splitVietnameseHighlight('làm trầm trọng thêm', 'lam tram');
+    expect(segs.filter((s) => s.highlight).map((s) => s.text)).toEqual(['làm', 'trầm']);
+    expect(segs.map((s) => s.text).join('')).toBe('làm trầm trọng thêm');
+
+    const dongLuc = splitVietnameseHighlight('động lực, sự khuyến khích', 'dong luc');
+    expect(dongLuc.filter((s) => s.highlight).map((s) => s.text)).toEqual(['động', 'lực']);
+  });
+
   it('validates SuggestResponse payloads via Zod', () => {
     const parsed = SuggestResponseSchema.parse({
       query: 'ex',
@@ -52,10 +83,11 @@ describe('typeahead suggest helpers & schemas', () => {
           pos: 'verb',
           ipa: '/ɪɡˈzæs.ə.beɪt/',
           vi_preview: 'làm trầm trọng thêm',
+          match_type: 'vi_meaning',
         },
       ],
     });
     expect(parsed.suggestions).toHaveLength(1);
-    expect(parsed.suggestions[0]?.term).toBe('exacerbate');
+    expect(parsed.suggestions[0]?.match_type).toBe('vi_meaning');
   });
 });

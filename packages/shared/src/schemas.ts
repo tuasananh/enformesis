@@ -196,6 +196,7 @@ export const SuggestItemSchema = z.object({
   pos: z.string().max(32).nullable().default(null),
   ipa: z.string().max(120).default(''),
   vi_preview: z.string().max(120).default(''),
+  match_type: z.enum(['headword', 'vi_meaning']).default('headword'),
 });
 export type SuggestItem = z.infer<typeof SuggestItemSchema>;
 
