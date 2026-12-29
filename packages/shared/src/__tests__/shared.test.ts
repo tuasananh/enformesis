@@ -248,6 +248,49 @@ describe('Cloze masking, spelling grader, and sentence boundary extraction', () 
     ).toBe('After 10! Codeforces rounds, we celebrated.');
   });
 
+  it('does not split on Div. 2, inline parentheticals, academic/date abbreviations, or mid-sentence continuations', () => {
+    const cfRound =
+      'We are happy to invite you to participate in Codeforces Round 1144 (Div. 2), which will take place on Saturday, December 26, 2026 at 21:45UTC+7.';
+    const partIdx = cfRound.indexOf('participate');
+    expect(extractSurroundingSentence(cfRound, partIdx, partIdx + 'participate'.length)).toBe(
+      cfRound,
+    );
+
+    const divOutsideParens =
+      'As this is the last Codeforces Div. 2 round of 2026, we hope you enjoy our contest! Merry Christmas!';
+    const enjoyIdx = divOutsideParens.indexOf('enjoy');
+    expect(extractSurroundingSentence(divOutsideParens, enjoyIdx, enjoyIdx + 'enjoy'.length)).toBe(
+      'As this is the last Codeforces Div. 2 round of 2026, we hope you enjoy our contest!',
+    );
+
+    // Arbitrary unlisted abbreviation inside balanced inline parentheses stays intact
+    const inlineParen =
+      'The dataset (Cat. A, Sub. 3) improved accuracy on Dec. 26, 2026 (see p. 42 and v. 2.1). Next section.';
+    const accIdx = inlineParen.indexOf('accuracy');
+    expect(extractSurroundingSentence(inlineParen, accIdx, accIdx + 'accuracy'.length)).toBe(
+      'The dataset (Cat. A, Sub. 3) improved accuracy on Dec. 26, 2026 (see p. 42 and v. 2.1).',
+    );
+
+    // Mid-sentence continuation after period ("et al.", "Corp.") vs real sentence break
+    const citation =
+      'Smith et al. published the proof while Acme Corp. funded it. Later teams replicated it.';
+    const proofIdx = citation.indexOf('proof');
+    expect(extractSurroundingSentence(citation, proofIdx, proofIdx + 'proof'.length)).toBe(
+      'Smith et al. published the proof while Acme Corp. funded it.',
+    );
+
+    // Standalone parenthetical sentence still splits cleanly from surrounding sentences
+    const standaloneParen = 'He arrived late. (He missed the bus.) Then he left.';
+    const missedIdx = standaloneParen.indexOf('missed');
+    expect(
+      extractSurroundingSentence(standaloneParen, missedIdx, missedIdx + 'missed'.length),
+    ).toBe('(He missed the bus.)');
+    const leftIdx = standaloneParen.indexOf('left');
+    expect(extractSurroundingSentence(standaloneParen, leftIdx, leftIdx + 'left'.length)).toBe(
+      'Then he left.',
+    );
+  });
+
   it('masks irregular and doubled-consonant surface forms accurately in Cloze sentences', () => {
     expect(extractClozeSurfaceForm('She led the expedition safely.', 'lead', 'lead', 'led')).toBe(
       'led',
