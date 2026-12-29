@@ -184,7 +184,7 @@ export function SettingsDrawer({
                 onCommitApiOrigin();
               }
             }}
-            placeholder="http://localhost:8787"
+            placeholder="https://enformesis-api.iamkilkuwu.workers.dev"
           />
           <button type="button" className="btn btn-sec btn-sm" onClick={onCommitApiOrigin}>
             Save

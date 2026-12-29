@@ -1,5 +1,7 @@
 import { defineConfig } from 'wxt';
 
+const PROD_API_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev';
+
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   imports: {
@@ -7,18 +9,16 @@ export default defineConfig({
       enabled: 9,
     },
   },
-  manifest: {
+  manifest: ({ mode }) => ({
     name: 'Enformesis — Smart Vocabulary Companion',
     short_name: 'Enformesis',
     description:
-      'Look up and save vocabulary in one click from any webpage for smart daily review.',
+      'Double-click any word on any webpage or YouTube caption for instant definitions, audio, and one-click spaced-repetition saving.',
+    homepage_url: PROD_API_ORIGIN,
     permissions: ['storage', 'activeTab', 'contextMenus', 'alarms'],
-    host_permissions: [
-      'https://enformesis-api.iamkilkuwu.workers.dev/*',
-      'http://localhost:8787/*',
-      'http://127.0.0.1:8787/*',
-      'https://*.youtube.com/*',
-    ],
-    optional_host_permissions: ['https://*/*'],
-  },
+    host_permissions:
+      mode === 'development'
+        ? [`${PROD_API_ORIGIN}/*`, 'http://localhost:8787/*', 'http://127.0.0.1:8787/*']
+        : [`${PROD_API_ORIGIN}/*`],
+  }),
 });

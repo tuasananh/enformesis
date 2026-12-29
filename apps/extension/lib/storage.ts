@@ -22,12 +22,15 @@ export interface ExtensionAuthState {
 // Direct `import.meta.env.VITE_*` references are statically replaced at build time by Vite/WXT.
 // Never check `typeof import.meta` in MV3 service workers, as Rollup polyfills `import.meta.url`
 // using `document.baseURI` (which throws ReferenceError in ServiceWorkerGlobalScope).
+const PRODUCTION_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev';
 const envApiOrigin = import.meta.env.VITE_API_ORIGIN as string | undefined;
 const envPwaOrigin = import.meta.env.VITE_PWA_ORIGIN as string | undefined;
+const fallbackApiOrigin = import.meta.env.PROD ? PRODUCTION_ORIGIN : 'http://localhost:8787';
+const fallbackPwaOrigin = import.meta.env.PROD ? PRODUCTION_ORIGIN : 'http://localhost:5173';
 
 export const DEFAULT_EXT_SETTINGS: ExtensionSettings = {
-  apiOrigin: (envApiOrigin || 'http://localhost:8787').replace(/\/+$/, ''),
-  pwaOrigin: (envPwaOrigin || envApiOrigin || 'http://localhost:5173').replace(/\/+$/, ''),
+  apiOrigin: (envApiOrigin || fallbackApiOrigin).replace(/\/+$/, ''),
+  pwaOrigin: (envPwaOrigin || envApiOrigin || fallbackPwaOrigin).replace(/\/+$/, ''),
   doubleClickEnabled: true,
   defaultFocusScope: 'all',
   showVietnamese: true,
