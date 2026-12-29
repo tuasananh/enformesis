@@ -1,3 +1,4 @@
+import { isWeakContextSentence } from './context.js';
 import { uuidv7 } from './id.js';
 import type { StudyCard, VocabEntry } from './schemas.js';
 
@@ -177,7 +178,7 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
   const surface =
     entry.cloze_surface_form ||
     extractClozeSurfaceForm(entry.context_sentence, entry.term, entry.lemma);
-  if (surface && entry.context_sentence.trim().length > 0) {
+  if (surface && !isWeakContextSentence(entry.context_sentence, entry.term, entry.lemma)) {
     cards.push({
       ...base,
       id: uuidv7(nowMs),

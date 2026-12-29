@@ -11,6 +11,7 @@ import {
   forgetCard,
   generateCardsForVocab,
   gradeSpelling,
+  isWeakContextSentence,
   normalizeCanonicalSourceId,
   normalizeTermKey,
   parseAudioRef,
@@ -289,6 +290,55 @@ describe('Cloze masking, spelling grader, and sentence boundary extraction', () 
     expect(extractSurroundingSentence(standaloneParen, leftIdx, leftIdx + 'left'.length)).toBe(
       'Then he left.',
     );
+  });
+
+  it('detects weak heading-like contexts and skips blank-only Cloze card generation', () => {
+    expect(isWeakContextSentence('', 'Implementation')).toBe(true);
+    expect(isWeakContextSentence('Implementation', 'Implementation')).toBe(true);
+    expect(isWeakContextSentence('1. Implementation', 'Implementation')).toBe(true);
+    expect(isWeakContextSentence('The Implementation', 'Implementation')).toBe(true);
+    expect(isWeakContextSentence('Wetlands mitigate flooding.', 'mitigate')).toBe(false);
+    expect(
+      isWeakContextSentence(
+        'The implementation of the algorithm runs in linear time.',
+        'Implementation',
+      ),
+    ).toBe(false);
+
+    const now = Date.UTC(2026, 11, 29, 14, 0, 0);
+    const headingEntry: VocabEntry = {
+      id: uuidv7(now),
+      user_id: 'guest',
+      term: 'Implementation',
+      normalized_key: 'implementation',
+      lemma: 'implementation',
+      pos: 'noun',
+      sense_key: 'default',
+      context_hash: computeContextHash('Implementation'),
+      ipa_uk: '',
+      ipa_us: '',
+      audio_uk_ref: 'dict:v1:en-gb:implementation',
+      audio_us_ref: 'dict:v1:en-us:implementation',
+      en_meaning: 'The process of putting a decision or plan into effect.',
+      vi_meaning: 'sự thực hiện',
+      accepted_answers: [],
+      context_sentence: 'Implementation',
+      cloze_surface_form: 'Implementation',
+      source_site: 'codeforces.com',
+      source_title: 'Editorial',
+      source_canonical_id: 'codeforces.com/editorial',
+      source_url: 'https://codeforces.com/editorial',
+      media_timestamp_sec: null,
+      collocations: [],
+      tags: [],
+      source_pack_id: null,
+      source_pack_item_id: null,
+      deleted_at: 0,
+      client_updated_at: now,
+      sync_seq: 0,
+    };
+    const cards = generateCardsForVocab(headingEntry, now);
+    expect(cards.map((c) => c.card_type)).toEqual(['classic', 'dictation']);
   });
 
   it('masks irregular and doubled-consonant surface forms accurately in Cloze sentences', () => {

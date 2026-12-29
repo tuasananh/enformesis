@@ -4,6 +4,7 @@ import {
   computeContextHash,
   extractClozeSurfaceForm,
   generateCardsForVocab,
+  isWeakContextSentence,
   normalizeCanonicalSourceId,
   normalizeTermKey,
   uuidv7,
@@ -66,12 +67,9 @@ export async function saveVocabOffline(
   const senseKey = (input.sense_key || 'default').slice(0, 64);
   const contextSentence = (input.context_sentence ?? '').trim().slice(0, 600);
   const contextHash = computeContextHash(contextSentence);
-  const surface = extractClozeSurfaceForm(
-    contextSentence,
-    term,
-    input.lemma,
-    input.cloze_surface_form,
-  );
+  const surface = isWeakContextSentence(contextSentence, term, input.lemma)
+    ? null
+    : extractClozeSurfaceForm(contextSentence, term, input.lemma, input.cloze_surface_form);
   const resolvedAudioUk =
     input.audio_uk_ref && audioRefMatchesTerm(input.audio_uk_ref, term)
       ? input.audio_uk_ref
@@ -188,7 +186,9 @@ export async function updateVocabOffline(
   const contextHash = computeContextHash(contextSentence);
   const preferredSurface =
     patch.cloze_surface_form !== undefined ? patch.cloze_surface_form : existing.cloze_surface_form;
-  const surface = extractClozeSurfaceForm(contextSentence, term, nextLemma, preferredSurface);
+  const surface = isWeakContextSentence(contextSentence, term, nextLemma)
+    ? null
+    : extractClozeSurfaceForm(contextSentence, term, nextLemma, preferredSurface);
   const termChanged = term.toLowerCase() !== existing.term.trim().toLowerCase();
   const candidateAudioUk =
     patch.audio_uk_ref !== undefined ? patch.audio_uk_ref : existing.audio_uk_ref;
@@ -260,8 +260,8 @@ export async function updateVocabOffline(
         .filter((c) => c.deleted_at === 0 && c.card_type === 'cloze')
         .first();
 
-      if (surface && contextSentence) {
-        // If user added a context sentence later, automatically create a Cloze card if missing
+      if (surface && !isWeakContextSentence(contextSentence, updated.term, updated.lemma)) {
+        // If user added a meaningful context sentence later, automatically create a Cloze card if missing
         if (!existingCloze) {
           const clozeCard = generateCardsForVocab(updated, now).find(
             (c) => c.card_type === 'cloze',

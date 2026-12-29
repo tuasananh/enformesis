@@ -339,3 +339,24 @@ export function extractSurroundingSentence(
   const suffix = winEnd < sentence.length ? '...' : '';
   return `${prefix}${sentence.slice(winStart, winEnd).trim()}${suffix}`.slice(0, maxLength);
 }
+
+const CONTEXT_WORD_RE = /[\p{L}\p{N}]+/gu;
+
+/**
+ * Returns true when a captured context sentence is empty or barely more than the term itself
+ * (e.g., a bare heading like "Implementation" or "1. Implementation"), meaning it provides
+ * too little surrounding clue for Cloze cards or contextual AI disambiguation.
+ */
+export function isWeakContextSentence(
+  contextSentence: string,
+  term: string,
+  lemma?: string | null,
+): boolean {
+  const trimmed = contextSentence.trim();
+  if (!trimmed) return true;
+  const contextWords = trimmed.match(CONTEXT_WORD_RE) ?? [];
+  const termWords = term.trim().match(CONTEXT_WORD_RE) ?? [];
+  const lemmaWords = lemma?.trim().match(CONTEXT_WORD_RE) ?? [];
+  const baseWordCount = Math.max(1, termWords.length, lemmaWords.length);
+  return contextWords.length < 3 || contextWords.length - baseWordCount < 2;
+}
