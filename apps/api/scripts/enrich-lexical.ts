@@ -76,21 +76,30 @@ function getFlag(args: string[], flag: string): string | undefined {
   return idx >= 0 ? args[idx + 1] : undefined;
 }
 
-function isQuotaOrRejectionError(err: unknown): boolean {
+function extractErrorText(err: unknown): string {
   let text = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  if (err && typeof err === 'object' && 'stderr' in err) {
-    const rawStderr = (err as { stderr?: unknown }).stderr;
-    if (typeof rawStderr === 'string') {
-      text += ` ${rawStderr}`;
-    } else if (rawStderr instanceof Uint8Array) {
-      text += ` ${new TextDecoder().decode(rawStderr)}`;
+  if (err && typeof err === 'object') {
+    for (const key of ['stdout', 'stderr'] as const) {
+      if (key in err) {
+        const val = (err as Record<string, unknown>)[key];
+        if (typeof val === 'string') {
+          text += ` ${val}`;
+        } else if (val instanceof Uint8Array) {
+          text += ` ${new TextDecoder().decode(val)}`;
+        }
+      }
     }
   }
-  const lower = text.toLowerCase();
+  return text;
+}
+
+function isQuotaOrRejectionError(err: unknown): boolean {
+  const lower = extractErrorText(err).toLowerCase();
   return (
     lower.includes('limit') ||
     lower.includes('quota') ||
     lower.includes('exceeded') ||
+    lower.includes('7500') ||
     lower.includes('too many') ||
     lower.includes('429') ||
     lower.includes('overloaded') ||
@@ -451,16 +460,26 @@ function main() {
   let totalWrites = 0;
   for (const stage of stages) {
     let res: { writes: number; rejected: boolean };
-    if (stage === 'metadata') {
-      res = runStageMetadata(isRemote, prepDir, totalWrites);
-    } else if (stage === 'collocations') {
-      res = runStageCollocations(isRemote, prepDir, totalWrites);
-    } else if (stage === 'skypedia-upgrade') {
-      res = runStageSkypediaUpgrade(isRemote, dataDir, totalWrites);
-    } else if (stage === 'en-defs') {
-      res = runStageEnDefs(isRemote, prepDir, totalWrites);
-    } else {
-      throw new Error(`Unknown stage: ${String(stage)}`);
+    try {
+      if (stage === 'metadata') {
+        res = runStageMetadata(isRemote, prepDir, totalWrites);
+      } else if (stage === 'collocations') {
+        res = runStageCollocations(isRemote, prepDir, totalWrites);
+      } else if (stage === 'skypedia-upgrade') {
+        res = runStageSkypediaUpgrade(isRemote, dataDir, totalWrites);
+      } else if (stage === 'en-defs') {
+        res = runStageEnDefs(isRemote, prepDir, totalWrites);
+      } else {
+        throw new Error(`Unknown stage: ${String(stage)}`);
+      }
+    } catch (err) {
+      if (isQuotaOrRejectionError(err)) {
+        console.error(
+          `[enrich-lexical] Rejected starting "${stage}": ${extractErrorText(err).slice(0, 300)}`,
+        );
+        process.exit(QUOTA_EXIT_CODE);
+      }
+      throw err;
     }
     totalWrites += res.writes;
     if (res.rejected) {
