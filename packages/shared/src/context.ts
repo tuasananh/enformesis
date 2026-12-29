@@ -19,14 +19,60 @@ const ABBREVIATIONS = new Set([
   'dept.',
 ]);
 
-function isSentenceTerminator(text: string, idx: number): boolean {
-  const ch = text[idx];
-  if (ch === '!' || ch === '?' || ch === '\n') return true;
-  if (ch !== '.') return false;
+export interface TextSpan {
+  readonly start: number;
+  readonly end: number;
+}
 
-  // Decimal numbers like 3.14 or 7.5
+const CLOSING_PUNCT = /^["”’)\]]$/;
+const CONTINUATION_AFTER_PUNCT = /^[\p{Ll},;:+\-−*×·/÷=<>≤≥≠≡≈%^|&~(]/u;
+
+function isInsideRanges(idx: number, ranges: readonly TextSpan[] | undefined): boolean {
+  if (!ranges || ranges.length === 0) return false;
+  for (const r of ranges) {
+    if (idx >= r.start && idx < r.end) return true;
+  }
+  return false;
+}
+
+function nextCharAfterClosersAndSpaces(text: string, fromIdx: number): string | undefined {
+  let i = fromIdx;
+  while (i < text.length && CLOSING_PUNCT.test(text[i] ?? '')) {
+    i++;
+  }
+  while (i < text.length) {
+    const ch = text[i] ?? '';
+    if (ch === '\n') return '\n';
+    if (ch === ' ' || ch === '\t' || ch === '\u00A0') {
+      i++;
+      continue;
+    }
+    return ch;
+  }
+  return undefined;
+}
+
+function isSentenceTerminator(
+  text: string,
+  idx: number,
+  nonBreakingRanges?: readonly TextSpan[],
+): boolean {
+  const ch = text[idx];
+  if (ch === '\n') return true;
+  if (ch !== '!' && ch !== '?' && ch !== '.') return false;
+  if (isInsideRanges(idx, nonBreakingRanges)) return false;
+
   const prev = text[idx - 1];
   const next = text[idx + 1];
+
+  if (ch === '!' || ch === '?') {
+    if (next && !/\s|["”’)\]]/.test(next)) return false;
+    const after = nextCharAfterClosersAndSpaces(text, idx + 1);
+    if (!after || after === '\n') return true;
+    return !CONTINUATION_AFTER_PUNCT.test(after);
+  }
+
+  // Decimal numbers like 3.14 or 7.5
   if (prev && next && /\d/.test(prev) && /\d/.test(next)) {
     return false;
   }
@@ -36,18 +82,30 @@ function isSentenceTerminator(text: string, idx: number): boolean {
   while (start > 0 && /[A-Za-z.]/.test(text[start - 1] ?? '')) {
     start--;
   }
-  const token = text.slice(start, idx + 1).toLowerCase();
+  const rawToken = text.slice(start, idx + 1);
+  const token = rawToken.toLowerCase();
   if (ABBREVIATIONS.has(token)) return false;
 
-  // Single-letter initials like "J. K. Rowling"
-  if (token.length === 2 && /^[a-z]\.$/.test(token)) return false;
+  // Single-letter uppercase initials like "J. K. Rowling" (not lowercase variables like "modulo p.")
+  if (rawToken.length === 2 && /^[A-Z]\.$/.test(rawToken)) return false;
 
-  return !next || /\s|["”’)\]]/.test(next);
+  if (next && !/\s|["”’)\]]/.test(next)) return false;
+
+  // Mid-sentence ellipsis like "Wait... what happened?"
+  if (prev === '.') {
+    const after = nextCharAfterClosersAndSpaces(text, idx + 1);
+    if (after && after !== '\n' && CONTINUATION_AFTER_PUNCT.test(after)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 /**
  * Extracts the surrounding sentence around [selectionStart, selectionEnd) from a block of text,
- * avoiding false splits on abbreviations (e.g., Dr., i.e.) or decimal numbers (7.5),
+ * avoiding false splits on abbreviations (e.g., Dr., i.e.), decimal numbers (7.5),
+ * factorial/math notation (10! years), mid-sentence quotes, or protected inline ranges (e.g. MathJax),
  * and bounding output cleanly to <= maxLength chars (default 600).
  */
 export function extractSurroundingSentence(
@@ -55,6 +113,7 @@ export function extractSurroundingSentence(
   selectionStart: number,
   selectionEnd: number,
   maxLength: number = 600,
+  nonBreakingRanges?: readonly TextSpan[],
 ): string {
   if (!fullText.trim()) return '';
 
@@ -63,14 +122,24 @@ export function extractSurroundingSentence(
 
   let left = safeStart;
   while (left > 0) {
-    if (isSentenceTerminator(fullText, left - 1)) break;
+    if (isSentenceTerminator(fullText, left - 1, nonBreakingRanges)) {
+      while (left < safeStart && CLOSING_PUNCT.test(fullText[left] ?? '')) {
+        left++;
+      }
+      break;
+    }
     left--;
   }
 
   let right = safeEnd;
   while (right < fullText.length) {
-    if (isSentenceTerminator(fullText, right)) {
-      if (fullText[right] !== '\n') right++;
+    if (isSentenceTerminator(fullText, right, nonBreakingRanges)) {
+      if (fullText[right] !== '\n') {
+        right++;
+        while (right < fullText.length && CLOSING_PUNCT.test(fullText[right] ?? '')) {
+          right++;
+        }
+      }
       break;
     }
     right++;

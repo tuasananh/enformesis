@@ -1,4 +1,4 @@
-import { extractSurroundingSentence } from '@enformesis/shared';
+import { extractContextSentenceFromRange } from '../lib/domContext';
 import { FOCUS_MODE_STORAGE_KEY, isCurrentTabFocusActive } from '../lib/focusMode';
 import { closePopover, getPopoverHost, openLookupPopover } from '../lib/popover';
 import { readSettings } from '../lib/storage';
@@ -49,15 +49,7 @@ export default defineContentScript({
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
-      const parentEl = range.startContainer.parentElement;
-      const block =
-        parentEl?.closest(
-          'p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote, dd, dt, figcaption',
-        ) ?? parentEl?.closest('div, span');
-      const fullText = block?.textContent ?? text;
-      const idx = fullText.toLowerCase().indexOf(text.toLowerCase());
-      const contextSentence =
-        idx >= 0 ? extractSurroundingSentence(fullText, idx, idx + text.length) : '';
+      const contextSentence = extractContextSentenceFromRange(range, text);
       const cursor = { x: e.clientX, y: e.clientY };
 
       const [settings, focused] = await Promise.all([readSettings(), isCurrentTabFocusActive()]);

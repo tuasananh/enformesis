@@ -202,6 +202,52 @@ describe('Cloze masking, spelling grader, and sentence boundary extraction', () 
     );
   });
 
+  it('does not split on math factorials, code operators, mid-sentence quotes, or protected math ranges', () => {
+    const cfSentence =
+      'After 10! years of preparation, the Purdue University Competitive Programmers Union is elated to invite you.';
+    const prepIdx = cfSentence.indexOf('preparation');
+    expect(extractSurroundingSentence(cfSentence, prepIdx, prepIdx + 'preparation'.length)).toBe(
+      cfSentence,
+    );
+
+    const mathOps =
+      'Since 5! + 4! = 144 and x != y, compute n!/(k!(n-k)!) modulo p. Next sentence.';
+    const modIdx = mathOps.indexOf('modulo');
+    expect(extractSurroundingSentence(mathOps, modIdx, modIdx + 'modulo'.length)).toBe(
+      'Since 5! + 4! = 144 and x != y, compute n!/(k!(n-k)!) modulo p.',
+    );
+
+    const quoted = '"Run!" she shouted across the courtyard. "Really?" he asked quietly.';
+    const courtIdx = quoted.indexOf('courtyard');
+    expect(extractSurroundingSentence(quoted, courtIdx, courtIdx + 'courtyard'.length)).toBe(
+      '"Run!" she shouted across the courtyard.',
+    );
+    const quietIdx = quoted.indexOf('quietly');
+    expect(extractSurroundingSentence(quoted, quietIdx, quietIdx + 'quietly'.length)).toBe(
+      '"Really?" he asked quietly.',
+    );
+
+    // Real sentence breaks on ! and ? still split cleanly
+    const exclaim = 'Watch out! The bridge is collapsing. Are you ready? Let us go.';
+    const bridgeIdx = exclaim.indexOf('bridge');
+    expect(extractSurroundingSentence(exclaim, bridgeIdx, bridgeIdx + 'bridge'.length)).toBe(
+      'The bridge is collapsing.',
+    );
+    const watchIdx = exclaim.indexOf('Watch');
+    expect(extractSurroundingSentence(exclaim, watchIdx, watchIdx + 'Watch'.length)).toBe(
+      'Watch out!',
+    );
+
+    // Protected math range prevents splitting even before a capitalized proper noun
+    const properAfterMath = 'After 10! Codeforces rounds, we celebrated. Next round soon.';
+    const celebIdx = properAfterMath.indexOf('celebrated');
+    expect(
+      extractSurroundingSentence(properAfterMath, celebIdx, celebIdx + 'celebrated'.length, 600, [
+        { start: 6, end: 9 },
+      ]),
+    ).toBe('After 10! Codeforces rounds, we celebrated.');
+  });
+
   it('masks irregular and doubled-consonant surface forms accurately in Cloze sentences', () => {
     expect(extractClozeSurfaceForm('She led the expedition safely.', 'lead', 'lead', 'led')).toBe(
       'led',
