@@ -239,24 +239,38 @@ export function SettingsPage() {
       </section>
 
       {/* Data Ownership & Backup */}
-      <section className="flex items-center justify-between rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2.5">
-          <ShieldCheck className="h-5 w-5 text-emerald-600" />
-          <div>
-            <div className="text-sm font-semibold">Download Backup</div>
-            <div className="text-xs text-stone-muted">
-              Exports all your saved words, review cards, and study progress as a JSON file.
+      <section className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="h-5 w-5 text-emerald-600" />
+            <div>
+              <div className="text-sm font-semibold">Download Backup</div>
+              <div className="text-xs text-stone-muted">
+                Exports all your saved words, review cards, and study progress as a JSON file.
+              </div>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => void handleExportJson()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3.5 py-2 text-xs font-semibold hover:bg-stone-50 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleExportJson()}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3.5 py-2 text-xs font-semibold hover:bg-stone-50 dark:border-slate-700 dark:hover:bg-slate-800"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Export
-        </button>
+
+        <div className="flex items-center justify-between border-t border-stone-100 pt-3 text-xs text-stone-muted dark:border-slate-800 dark:text-slate-400">
+          <span>How Enformesis handles your data &amp; Chrome Extension permissions</span>
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-oxford hover:underline dark:text-indigo-300"
+          >
+            Privacy Policy →
+          </a>
+        </div>
       </section>
     </div>
   );
