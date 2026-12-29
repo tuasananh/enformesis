@@ -36,15 +36,18 @@ export const POPOVER_CSS = `
   }
   .enf-back {
     flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
     background: rgba(255, 255, 255, 0.14);
     border: none;
     color: #FAF9F5;
     cursor: pointer;
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1;
-    padding: 4px 7px;
-    border-radius: 6px;
+    border-radius: 8px;
+    transition: background-color 0.12s ease;
   }
   .enf-back:hover { background: rgba(255, 255, 255, 0.26); }
   .enf-word {
@@ -57,15 +60,20 @@ export const POPOVER_CSS = `
   }
   .enf-close {
     flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
     background: transparent;
     border: none;
     color: #E0E7FF;
     cursor: pointer;
-    font-size: 15px;
-    padding: 2px 6px;
-    border-radius: 6px;
+    border-radius: 8px;
+    transition: background-color 0.12s ease;
   }
-  .enf-close:hover { background: rgba(255,255,255,0.16); }
+  .enf-close:hover { background: rgba(255,255,255,0.16); color: #FFFFFF; }
   .enf-crumbs-slot { flex-shrink: 0; }
   .enf-crumbs {
     flex-shrink: 0;

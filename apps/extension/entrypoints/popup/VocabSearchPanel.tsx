@@ -166,10 +166,24 @@ export function VocabSearchPanel({
           <button
             type="button"
             className="crumb-back"
+            aria-label="Back to previous word"
             title="Back to previous word"
             onClick={onBack}
           >
-            ←
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 19l-7-7 7-7" />
+              <path d="M19 12H5" />
+            </svg>
           </button>
           {breadcrumbs.map((crumb, idx) => (
             <span key={idx} className="crumb-item">
