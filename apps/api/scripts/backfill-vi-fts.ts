@@ -145,7 +145,7 @@ function main() {
 
     batchNum += 1;
     const writes = Number(insertRes.meta?.rows_written ?? 0);
-    const inserted = Number(insertRes.meta?.changes ?? nextCount);
+    const inserted = nextCount;
     totalWrites += writes;
     totalInserted += inserted;
     indexed += inserted;
