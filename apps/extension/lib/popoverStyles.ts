@@ -15,6 +15,9 @@ export const POPOVER_CSS = `
     font-size: 13px;
     line-height: 1.45;
   }
+  .enf-card[hidden] {
+    display: none;
+  }
   .enf-head {
     flex-shrink: 0;
     display: flex;

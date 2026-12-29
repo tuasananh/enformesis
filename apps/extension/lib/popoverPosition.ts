@@ -160,6 +160,7 @@ export function createPopoverPositioner(
     if (disconnected) return;
     lastAllowFlip = allowFlipToAbove;
     const cardRect = card.getBoundingClientRect();
+    if (cardRect.width === 0 && cardRect.height === 0 && card.hidden) return;
     const next = computePopoverPosition({
       anchor,
       viewport: {
