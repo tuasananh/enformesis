@@ -186,6 +186,10 @@ export const LookupResponseSchema = z.object({
   entries: z.array(LookupPosEntrySchema),
   collocations: z.array(z.string()).default([]),
   ielts_synonyms: z.array(z.string()).default([]),
+  cefr: z.string().nullable().optional(),
+  awl_sublist: z.number().int().min(1).max(10).nullable().optional(),
+  topics: z.array(z.string()).optional(),
+  word_family: z.array(z.string()).optional(),
   source_tier: z.enum(['dict_api', 'en_vi', 'miss']),
   status: z.enum(['ok', 'partial', 'miss']),
 });
