@@ -2,7 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     "apps/api": {
-      "entry": ["scripts/seed-en-vi.ts", "scripts/backfill-vi-fts.ts", "scripts/enrich-dict.ts"]
+      "entry": [
+        "scripts/seed-en-vi.ts",
+        "scripts/backfill-vi-fts.ts",
+        "scripts/enrich-dict.ts",
+        "scripts/enrich-lexical.ts"
+      ]
     },
     "apps/extension": {
       "ignoreDependencies": ["@types/chrome"]

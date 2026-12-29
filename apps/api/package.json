@@ -15,6 +15,7 @@
     "db:seed:remote": "wrangler d1 execute DICT_DB --remote --file=./migrations/dict/0002_seed_core_ielts.sql",
     "db:backfill:vi-fts:remote": "node --experimental-strip-types scripts/backfill-vi-fts.ts --remote",
     "db:enrich:remote": "node --experimental-strip-types scripts/enrich-dict.ts --remote",
+    "db:enrich:lexical:remote": "node --experimental-strip-types scripts/enrich-lexical.ts --remote",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
