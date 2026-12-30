@@ -17,7 +17,7 @@ import type { EnViSense } from './providers.js';
 
 const DICT_SCAN_LIMIT = 24;
 const CACHE_SCAN_LIMIT = 16;
-const VI_FTS_SCAN_LIMIT = 40;
+const VI_FTS_SCAN_LIMIT = 60;
 
 interface EnViSuggestRow {
   headword: string;
@@ -203,8 +203,8 @@ export async function findBestEnViRowForVietnamese(
          JOIN dict_vi_index AS idx ON idx.id = dict_vi_fts.rowid
          JOIN en_vi_dict AS d ON d.headword = idx.headword
          WHERE dict_vi_fts MATCH ?
-         ORDER BY (d.freq_rank IS NULL) ASC, fts_rank ASC
-         LIMIT 40`,
+         ORDER BY COALESCE(d.freq_rank, 999999) ASC, fts_rank ASC
+         LIMIT 60`,
       )
       .bind(ftsQuery)
       .all<EnViHeadwordRow & { freq_rank: number | null; fts_rank: number }>();
@@ -267,7 +267,7 @@ export async function handleSuggest(c: Context<AppEnv>): Promise<Response> {
   const edgeCache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheUrl = new URL(c.req.url);
-  cacheUrl.search = `?v=4&q=${encodeURIComponent(query)}&l=${limit}`;
+  cacheUrl.search = `?v=5&q=${encodeURIComponent(query)}&l=${limit}`;
   const edgeCacheReq = new Request(cacheUrl.toString(), { method: 'GET' });
   if (edgeCache) {
     const cachedRes = await edgeCache.match(edgeCacheReq);
@@ -307,7 +307,7 @@ export async function handleSuggest(c: Context<AppEnv>): Promise<Response> {
          JOIN dict_vi_index AS idx ON idx.id = dict_vi_fts.rowid
          JOIN en_vi_dict AS d ON d.headword = idx.headword
          WHERE dict_vi_fts MATCH ?
-         ORDER BY (d.freq_rank IS NULL) ASC, fts_rank ASC
+         ORDER BY COALESCE(d.freq_rank, 999999) ASC, fts_rank ASC
          LIMIT ?`,
       ).bind(ftsQuery, VI_FTS_SCAN_LIMIT)
     : null;
