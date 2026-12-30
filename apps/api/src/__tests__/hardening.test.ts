@@ -351,7 +351,7 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
   });
 
   it('handles literal % in /api/audio/:ref without 500, rejects non-audio upstream HTML, and refunds AI quota on Gemini failure', async () => {
-    // Upstream returns 200 HTML captcha -> audio route must reject (502) and never serve/cache HTML
+    // Upstream returns 200 HTML captcha -> audio route must reject (503) and never serve/cache HTML
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('<html>captcha</html>', {
         status: 200,
@@ -360,7 +360,7 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
     );
 
     const pctRes = await app.request('/api/audio/tts%3Av1%3Aen-gb%3A100%25', {}, env);
-    expect(pctRes.status).toBe(502);
+    expect(pctRes.status).toBe(503);
 
     // Zero cap acts as strict kill switch (no 1-req leak)
     const zeroCapRes = await app.request(
@@ -374,10 +374,14 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
     );
     expect(zeroCapRes.status).toBe(429);
 
-    // Upstream Gemini 503 failure refunds quota and sanitizes error message
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('secret internal error', { status: 503 }),
-    );
+    // Upstream Gemini 503 failure passes API key via header (never ?key= URL), refunds quota, and sanitizes message
+    let seenUrl = '';
+    let seenApiKeyHeader: string | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      seenUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      seenApiKeyHeader = new Headers(init?.headers).get('x-goog-api-key');
+      return new Response('secret internal error', { status: 503 });
+    });
     const enrichErr = await app.request(
       '/api/lookup/enrich',
       {
@@ -388,6 +392,8 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
       env,
     );
     expect(enrichErr.status).toBe(502);
+    expect(seenUrl).not.toContain('key=');
+    expect(seenApiKeyHeader).toBe('test-gemini-key');
     const errBody = (await enrichErr.json()) as { message: string };
     expect(errBody.message).not.toContain('gemini_upstream_503');
 
@@ -395,6 +401,28 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
       .prepare(`SELECT count FROM ai_usage_daily WHERE scope_key = '__GLOBAL__'`)
       .get() as { count: number } | undefined;
     expect(usageRow?.count ?? 0).toBe(0);
+
+    // Malformed Gemini JSON (invalid_response) must NOT refund quota
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'not valid json {' }] } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    const badJsonRes = await app.request(
+      '/api/lookup/enrich',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ term: 'mitigate', context_sentence: 'Wetlands mitigate floods.' }),
+      },
+      env,
+    );
+    expect(badJsonRes.status).toBe(502);
+    const usageAfterBadJson = userRaw
+      .prepare(`SELECT count FROM ai_usage_daily WHERE scope_key = '__GLOBAL__'`)
+      .get() as { count: number } | undefined;
+    expect(usageAfterBadJson?.count).toBe(1);
   });
 
   it('falls back to DICT_DB UK/US IPA when Free Dictionary omits phonetics text', async () => {

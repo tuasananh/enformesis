@@ -211,7 +211,8 @@ export async function applyReviewLog(
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         revoked_at = MAX(review_logs.revoked_at, excluded.revoked_at),
-        sync_seq = excluded.sync_seq`,
+        sync_seq = excluded.sync_seq
+      WHERE review_logs.user_id = excluded.user_id`,
     )
     .bind(
       log.id,

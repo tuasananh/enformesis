@@ -7,7 +7,7 @@ import {
   type LookupResponse,
 } from '@enformesis/shared';
 import { requireAuth } from '../lib/authMiddleware.js';
-import type { AppEnv } from '../lib/env.js';
+import { checkRateLimit, waitUntilSafe, type AppEnv } from '../lib/env.js';
 import { handleEnrich } from './lookup/enrich.js';
 import {
   dedupeTerms,
@@ -35,6 +35,11 @@ lookupRoutes.post('/enrich', requireAuth, handleEnrich);
  * 4. Free Dictionary API fallback when built-in en_defs_dict misses -> merged & cached
  */
 lookupRoutes.get('/', async (c) => {
+  const rateOk = await checkRateLimit(c, c.env.LOOKUP_RATE_LIMIT, 'lookup');
+  if (!rateOk) {
+    return c.json({ error: 'rate_limited' }, 429);
+  }
+
   const rawTerm = (c.req.query('term') || '').trim();
   if (!rawTerm || rawTerm.length > 120) {
     return c.json({ error: 'invalid_term' }, 400);
@@ -44,13 +49,13 @@ lookupRoutes.get('/', async (c) => {
   const rawLower = rawTerm.toLowerCase();
   const skipExternal = c.req.query('offline_only') === '1';
 
-  // Edge Cache check (available in Cloudflare Workers runtime)
+  // Edge Cache check (never bypassed by offline_only=1; segmented by mode)
   const edgeCache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheUrl = new URL(c.req.url);
-  cacheUrl.search = `?v=5&k=${encodeURIComponent(cacheKey)}`;
+  cacheUrl.search = `?v=6&m=${skipExternal ? 'o' : 'f'}&k=${encodeURIComponent(cacheKey)}`;
   const edgeCacheReq = new Request(cacheUrl.toString(), { method: 'GET' });
-  if (edgeCache && !skipExternal) {
+  if (edgeCache) {
     const cachedRes = await edgeCache.match(edgeCacheReq);
     if (cachedRes) {
       return cachedRes;
@@ -95,11 +100,9 @@ lookupRoutes.get('/', async (c) => {
       source_tier: cachedRow.source_tier,
       status: cachedRow.status,
     };
-    const res = c.json(payload);
+    const res = c.json(payload, 200, { 'cache-control': 'public, max-age=86400' });
     if (edgeCache) {
-      const toCache = res.clone();
-      toCache.headers.set('cache-control', 'public, max-age=86400');
-      await edgeCache.put(edgeCacheReq, toCache);
+      waitUntilSafe(c, edgeCache.put(edgeCacheReq, res.clone()));
     }
     return res;
   }
@@ -261,11 +264,9 @@ lookupRoutes.get('/', async (c) => {
       source_tier: 'miss',
       status: 'miss',
     };
-    const res = c.json(missPayload);
-    if (edgeCache && !skipExternal) {
-      const toCache = res.clone();
-      toCache.headers.set('cache-control', 'public, max-age=3600');
-      await edgeCache.put(edgeCacheReq, toCache);
+    const res = c.json(missPayload, 200, { 'cache-control': 'public, max-age=3600' });
+    if (edgeCache) {
+      waitUntilSafe(c, edgeCache.put(edgeCacheReq, res.clone()));
     }
     return res;
   }
@@ -280,34 +281,38 @@ lookupRoutes.get('/', async (c) => {
     10,
   );
 
-  // Write context-independent entry to DICT_DB.word_cache
-  await c.env.DICT_DB.prepare(
-    `INSERT INTO word_cache (cache_key, lemma, display_term, entries_json, collocations_json, ielts_synonyms_json, source_tier, status, expires_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(cache_key) DO UPDATE SET
-       lemma = excluded.lemma,
-       display_term = excluded.display_term,
-       entries_json = excluded.entries_json,
-       collocations_json = excluded.collocations_json,
-       ielts_synonyms_json = excluded.ielts_synonyms_json,
-       source_tier = excluded.source_tier,
-       status = excluded.status,
-       expires_at = excluded.expires_at,
-       updated_at = excluded.updated_at`,
-  )
-    .bind(
-      cacheKey,
-      effectiveLemma,
-      effectiveDisplay,
-      JSON.stringify(mergedEntries),
-      JSON.stringify(collocations),
-      JSON.stringify(synonyms),
-      sourceTier,
-      status,
-      expiresAt,
-      now,
+  // Only persist external Tier-4 Free Dictionary fetches into DICT_DB.word_cache.
+  // Built-in en_vi_dict / en_defs_dict lookups are already local and cached in Edge Cache,
+  // avoiding unauthenticated D1 write-quota burn.
+  if (freeDict) {
+    await c.env.DICT_DB.prepare(
+      `INSERT INTO word_cache (cache_key, lemma, display_term, entries_json, collocations_json, ielts_synonyms_json, source_tier, status, expires_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(cache_key) DO UPDATE SET
+         lemma = excluded.lemma,
+         display_term = excluded.display_term,
+         entries_json = excluded.entries_json,
+         collocations_json = excluded.collocations_json,
+         ielts_synonyms_json = excluded.ielts_synonyms_json,
+         source_tier = excluded.source_tier,
+         status = excluded.status,
+         expires_at = excluded.expires_at,
+         updated_at = excluded.updated_at`,
     )
-    .run();
+      .bind(
+        cacheKey,
+        effectiveLemma,
+        effectiveDisplay,
+        JSON.stringify(mergedEntries),
+        JSON.stringify(collocations),
+        JSON.stringify(synonyms),
+        sourceTier,
+        status,
+        expiresAt,
+        now,
+      )
+      .run();
+  }
 
   const payload: LookupResponse = {
     cache_key: cacheKey,
@@ -324,11 +329,9 @@ lookupRoutes.get('/', async (c) => {
     status,
   };
 
-  const res = c.json(payload);
-  if (edgeCache && !skipExternal) {
-    const toCache = res.clone();
-    toCache.headers.set('cache-control', 'public, max-age=86400');
-    await edgeCache.put(edgeCacheReq, toCache);
+  const res = c.json(payload, 200, { 'cache-control': 'public, max-age=86400' });
+  if (edgeCache) {
+    waitUntilSafe(c, edgeCache.put(edgeCacheReq, res.clone()));
   }
   return res;
 });

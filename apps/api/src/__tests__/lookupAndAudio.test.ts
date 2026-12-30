@@ -117,9 +117,15 @@ describe('API lookup lemmatization & audio proxy headword verification', () => {
     expect(data.entries[0]?.vi_defs[0]).toContain('kính mắt');
   });
 
-  it('rejects mismatched Free Dictionary headword audio and falls back to TTS for the exact requested word', async () => {
+  it('rejects mismatched Free Dictionary headword audio and falls back to Workers AI Deepgram Aura for the exact requested word', async () => {
     const ttsBytes = new Uint8Array([73, 68, 51, 9, 9, 9]);
-    let ttsUrl = '';
+    let aiPayload: Record<string, unknown> | null = null;
+    const fakeAi = {
+      async run(_model: string, input: Record<string, unknown>) {
+        aiPayload = input;
+        return ttsBytes.buffer;
+      },
+    };
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('api.dictionaryapi.dev/api/v2/entries/en/enemies')) {
@@ -136,23 +142,50 @@ describe('API lookup lemmatization & audio proxy headword verification', () => {
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
-      if (url.includes('translate.google.com/translate_tts')) {
-        ttsUrl = url;
-        return new Response(ttsBytes, {
-          status: 200,
-          headers: { 'content-type': 'audio/mpeg' },
-        });
-      }
       throw new Error(`Unexpected upstream audio fetch: ${url}`);
     });
 
-    const res = await app.request('/api/audio/tts?text=enemies&accent=uk', {}, env);
+    const res = await app.request(
+      '/api/audio/tts?text=enemies&accent=uk',
+      {},
+      { ...env, AI: fakeAi },
+    );
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('audio/mpeg');
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(ttsBytes);
-    expect(ttsUrl).toContain('q=enemies');
-    expect(ttsUrl).toContain('tl=en-GB');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(aiPayload).toMatchObject({ text: 'enemies', speaker: 'pandora', encoding: 'mp3' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks open-redirect SSRF in audio proxy when an allowlisted host redirects to an untrusted host', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('api.dictionaryapi.dev/api/v2/entries/en/redirectme')) {
+        return new Response(
+          JSON.stringify([
+            {
+              word: 'redirectme',
+              phonetics: [
+                {
+                  audio: 'https://api.dictionaryapi.dev/media/pronunciations/en/redirectme-uk.mp3',
+                },
+              ],
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('redirectme-uk.mp3')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://evil.internal.example/ssrf.mp3' },
+        });
+      }
+      throw new Error(`SSRF redirect should never be followed: ${url}`);
+    });
+
+    const res = await app.request('/api/audio/tts?text=redirectme&accent=uk', {}, env);
+    expect(res.status).toBe(503);
   });
 
   it('serves built-in EN defs, collocations, CEFR/AWL metadata, word family, and paraphrases with zero external fetches', async () => {
@@ -263,27 +296,51 @@ describe('API lookup lemmatization & audio proxy headword verification', () => {
       },
     } as unknown as R2Bucket;
 
-    const r2Env: Bindings = { ...env, AUDIO_BUCKET: fakeBucket };
     const ttsBytes = new Uint8Array([73, 68, 51, 1, 2, 3]);
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes('translate.google.com/translate_tts')) {
-        return new Response(ttsBytes, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
-      }
-      return new Response('not found', { status: 404 });
-    });
+    let aiCalls = 0;
+    const fakeAi = {
+      async run() {
+        aiCalls++;
+        return ttsBytes.buffer;
+      },
+    };
+    const r2Env: Bindings = { ...env, AUDIO_BUCKET: fakeBucket, AI: fakeAi };
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('not found', { status: 404 }));
 
-    // First play: fetches upstream and populates R2
+    // First play: synthesizes via Workers AI and populates R2
     const first = await app.request('/api/audio/tts?text=mitigate&accent=uk', {}, r2Env);
     expect(first.status).toBe(200);
     expect(new Uint8Array(await first.arrayBuffer())).toEqual(ttsBytes);
     expect(store.size).toBe(1);
+    expect(aiCalls).toBe(1);
     const upstreamCallsAfterFirst = fetchMock.mock.calls.length;
 
-    // Second play: serves directly from R2 with zero additional upstream fetches
+    // Second play: serves directly from R2 with zero additional upstream/AI calls
     const second = await app.request('/api/audio/tts?text=mitigate&accent=uk', {}, r2Env);
     expect(second.status).toBe(200);
     expect(new Uint8Array(await second.arrayBuffer())).toEqual(ttsBytes);
     expect(fetchMock.mock.calls.length).toBe(upstreamCallsAfterFirst);
+    expect(aiCalls).toBe(1);
+  });
+
+  it('does not write local en_vi_dict lookups into DICT_DB.word_cache (prevents D1 write burn)', async () => {
+    const now = Date.now();
+    dictRaw
+      .prepare(
+        `INSERT INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES ('localword', 'localword', '/l/', '/l/', ?, 100, ?)`,
+      )
+      .run(JSON.stringify([{ pos: 'noun', vi: ['từ cục bộ'] }]), now);
+
+    const res = await app.request('/api/lookup?term=localword&offline_only=1', {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toContain('public');
+
+    const cached = dictRaw
+      .prepare(`SELECT COUNT(*) AS cnt FROM word_cache WHERE cache_key = 'localword'`)
+      .get() as { cnt: number };
+    expect(cached.cnt).toBe(0);
   });
 });

@@ -1,8 +1,22 @@
+import type { Context } from 'hono';
+
+export interface WorkersAiBinding {
+  run(
+    model: string,
+    input: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): Promise<unknown>;
+}
+
 export interface Bindings {
   USER_DB: D1Database;
   DICT_DB: D1Database;
   AUDIO_BUCKET?: R2Bucket;
+  AI?: WorkersAiBinding;
   ASSETS?: Fetcher;
+  LOOKUP_RATE_LIMIT?: RateLimit;
+  SUGGEST_RATE_LIMIT?: RateLimit;
+  AUDIO_RATE_LIMIT?: RateLimit;
   JWT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
@@ -11,6 +25,7 @@ export interface Bindings {
   API_ORIGIN?: string;
   DAILY_GEMINI_GLOBAL_CAP?: string;
   DAILY_GEMINI_USER_CAP?: string;
+  DAILY_TTS_GLOBAL_CAP?: string;
   ALLOWED_EXTENSION_IDS?: string;
 }
 
@@ -73,4 +88,31 @@ export function getDayPt(nowMs: number = Date.now()): string {
   const m = parts.find((p) => p.type === 'month')?.value ?? '01';
   const d = parts.find((p) => p.type === 'day')?.value ?? '01';
   return `${y}-${m}-${d}`;
+}
+
+export function waitUntilSafe(c: Context<AppEnv>, promise: Promise<unknown>): void {
+  const guarded = promise.catch(() => {});
+  try {
+    c.executionCtx.waitUntil(guarded);
+  } catch {
+    // Unit tests run without a Workers ExecutionContext
+  }
+}
+
+export async function checkRateLimit(
+  c: Context<AppEnv>,
+  limiter: RateLimit | undefined,
+  scope: string,
+): Promise<boolean> {
+  if (!limiter) return true;
+  const ip =
+    c.req.header('cf-connecting-ip')?.trim() ||
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown';
+  try {
+    const { success } = await limiter.limit({ key: `${scope}:${ip}` });
+    return success;
+  } catch {
+    return true;
+  }
 }

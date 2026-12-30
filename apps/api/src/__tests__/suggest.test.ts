@@ -285,6 +285,67 @@ describe('GET /api/lookup/suggest & Vietnamese-to-English search', () => {
     expect(((await directRes.json()) as LookupResponse).term).toBe('sun');
   });
 
+  it('ranks high-frequency common words ahead of obscure unranked words in VI->EN search ("pho bien")', async () => {
+    const now = Date.now();
+    dictRaw
+      .prepare(
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'simpliciter',
+        'simpliciter',
+        '/sɪmˈplɪsɪtə/',
+        '/sɪmˈplɪsɪtə/',
+        JSON.stringify([{ pos: 'adverb', vi: ['Tuyệt đối; phổ biến.'] }]),
+        null,
+        now,
+      );
+    dictRaw
+      .prepare(
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'common',
+        'common',
+        '/ˈkɒm.ən/',
+        '/ˈkɑː.mən/',
+        JSON.stringify([
+          { pos: 'adjective', vi: ['thường, thông thường, bình thường, phổ biến, phổ thông'] },
+        ]),
+        320,
+        now,
+      );
+    dictRaw
+      .prepare(
+        `INSERT OR REPLACE INTO en_vi_dict (headword, display_word, ipa, ipa_us, senses_json, freq_rank, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'popular',
+        'popular',
+        '/ˈpɒp.jə.lər/',
+        '/ˈpɑːp.jə.lɚ/',
+        JSON.stringify([{ pos: 'adjective', vi: ['được ưa thích, phổ biến, nổi tiếng'] }]),
+        650,
+        now,
+      );
+
+    const res = await app.request(
+      `/api/lookup/suggest?q=${encodeURIComponent('pho bien')}`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as SuggestResponse;
+    const terms = data.suggestions.map((s) => s.term);
+    expect(terms.indexOf('common')).toBeGreaterThanOrEqual(0);
+    expect(terms.indexOf('popular')).toBeGreaterThanOrEqual(0);
+    expect(terms.indexOf('common')).toBeLessThan(terms.indexOf('simpliciter'));
+    expect(terms.indexOf('popular')).toBeLessThan(terms.indexOf('simpliciter'));
+  });
+
   it('handles FTS5 syntax / SQL wildcard characters safely', async () => {
     const res = await app.request(
       `/api/lookup/suggest?q=${encodeURIComponent('d%" OR *')}&limit=99`,

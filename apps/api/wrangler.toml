@@ -1,6 +1,6 @@
 name = 'enformesis-api'
 main = 'src/index.ts'
-compatibility_date = '2025-05-01'
+compatibility_date = '2026-05-01'
 compatibility_flags = ['nodejs_compat']
 
 # Serves the built Vite PWA and Hono /api/* on the SAME registrable origin
@@ -10,6 +10,12 @@ directory = '../pwa/dist'
 binding = 'ASSETS'
 not_found_handling = 'single-page-application'
 run_worker_first = ['/api/*']
+
+# Enable Workers Cache on *.workers.dev (free tier, no custom domain required).
+# Private /api/* routes default to Cache-Control: private, no-store in app.ts;
+# public dictionary/suggest/audio routes set explicit public Cache-Control headers.
+[cache]
+enabled = true
 
 [observability]
 enabled = true
@@ -32,7 +38,28 @@ database_name = 'enformesis-dict-db'
 database_id = '37ac63df-b2b6-43e6-9c35-b70b67ea1c97'
 migrations_dir = 'migrations/dict'
 
-# Optional persistent R2 audio cache (10 GB / 10M Class B reads free/mo).
+# Workers AI binding (10,000 free Neurons/day, no credit card, hard-capped) for
+# UK/US pronunciation TTS fallback (@cf/deepgram/aura-2-en).
+[ai]
+binding = 'AI'
+
+# Free Workers Rate Limiting bindings (works directly on *.workers.dev)
+[[ratelimits]]
+name = 'LOOKUP_RATE_LIMIT'
+namespace_id = '1001'
+simple = { limit = 90, period = 60 }
+
+[[ratelimits]]
+name = 'SUGGEST_RATE_LIMIT'
+namespace_id = '1002'
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = 'AUDIO_RATE_LIMIT'
+namespace_id = '1003'
+simple = { limit = 45, period = 60 }
+
+# Optional persistent R2 audio cache (10 GB / 10M Class B reads free/mo; requires payment method).
 # Enable R2 in Cloudflare Dashboard, run `wrangler r2 bucket create enformesis-audio`,
 # then uncomment the block below and redeploy:
 # [[r2_buckets]]
@@ -44,4 +71,5 @@ PWA_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev'
 API_ORIGIN = 'https://enformesis-api.iamkilkuwu.workers.dev'
 DAILY_GEMINI_GLOBAL_CAP = '400'
 DAILY_GEMINI_USER_CAP = '20'
+DAILY_TTS_GLOBAL_CAP = '350'
 ALLOWED_EXTENSION_IDS = 'mfndklibaaeiganigeocfjgpmpjogcjh,ajapkgmnhakkgbbepjdnbcpoafabgpll'

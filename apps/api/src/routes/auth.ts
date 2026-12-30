@@ -97,22 +97,32 @@ authRoutes.get('/google/callback', async (c) => {
   const rawStateCookie = getCookie(c, OAUTH_STATE_COOKIE);
   deleteCookie(c, OAUTH_STATE_COOKIE, { path: '/api/auth/google' });
 
+  const reqOrigin = new URL(c.req.url).origin;
+  const fallbackOrigin = (c.env.PWA_ORIGIN || reqOrigin).replace(/\/+$/, '');
+  const redirectAuthError = (errorCode: string, targetOrigin = fallbackOrigin) =>
+    c.redirect(`${targetOrigin}/settings?auth_error=${encodeURIComponent(errorCode)}`);
+
   if (!code || !state || !rawStateCookie) {
-    return c.json({ error: 'invalid_oauth_state' }, 400);
+    return redirectAuthError('invalid_oauth_state');
   }
 
   let parsedState: { state: string; verifier: string; returnTo: string; returnOrigin?: string };
   try {
     parsedState = JSON.parse(rawStateCookie);
   } catch {
-    return c.json({ error: 'invalid_oauth_state' }, 400);
+    return redirectAuthError('invalid_oauth_state');
   }
+
+  const safeTargetOrigin =
+    parsedState.returnOrigin === fallbackOrigin || parsedState.returnOrigin === reqOrigin
+      ? parsedState.returnOrigin
+      : fallbackOrigin;
 
   if (parsedState.state !== state) {
-    return c.json({ error: 'oauth_state_mismatch' }, 400);
+    return redirectAuthError('oauth_state_mismatch', safeTargetOrigin);
   }
 
-  const redirectUri = `${new URL(c.req.url).origin}/api/auth/google/callback`;
+  const redirectUri = `${reqOrigin}/api/auth/google/callback`;
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -128,12 +138,12 @@ authRoutes.get('/google/callback', async (c) => {
   });
 
   if (!tokenRes.ok) {
-    return c.json({ error: 'google_token_exchange_failed' }, 502);
+    return redirectAuthError('google_token_exchange_failed', safeTargetOrigin);
   }
 
   const tokenJson = (await tokenRes.json()) as { access_token?: string };
   if (!tokenJson.access_token) {
-    return c.json({ error: 'missing_google_access_token' }, 502);
+    return redirectAuthError('missing_google_access_token', safeTargetOrigin);
   }
 
   const userInfoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -141,7 +151,7 @@ authRoutes.get('/google/callback', async (c) => {
     signal: AbortSignal.timeout(10_000),
   });
   if (!userInfoRes.ok) {
-    return c.json({ error: 'google_userinfo_failed' }, 502);
+    return redirectAuthError('google_userinfo_failed', safeTargetOrigin);
   }
 
   const profile = (await userInfoRes.json()) as {
@@ -154,7 +164,7 @@ authRoutes.get('/google/callback', async (c) => {
 
   // Authenticate strictly by google_sub and require verified email
   if (!profile.sub || !profile.email || !profile.email_verified) {
-    return c.json({ error: 'unverified_google_account' }, 403);
+    return redirectAuthError('unverified_google_account', safeTargetOrigin);
   }
 
   const now = Date.now();

@@ -63,6 +63,7 @@ describe('Sync pull cursor pagination & fail-closed JWT secret guard', () => {
       resolve(API_ROOT, 'migrations/user/0001_init.sql'),
       resolve(API_ROOT, 'migrations/user/0002_keyset_and_session_indexes.sql'),
       resolve(API_ROOT, 'migrations/user/0003_drop_mistakes_and_paraphrases.sql'),
+      resolve(API_ROOT, 'migrations/user/0004_drop_redundant_seq_indexes.sql'),
     ]);
     const d = createSqliteD1([
       resolve(API_ROOT, 'migrations/dict/0001_init.sql'),

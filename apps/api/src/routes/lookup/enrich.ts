@@ -110,7 +110,8 @@ export async function handleEnrich(c: Context<AppEnv>): Promise<Response> {
 
     return c.json({ ...enriched, cached: false } satisfies EnrichResponse);
   } catch (err) {
-    if (quotaReserved) {
+    const isInvalidResponse = err instanceof GeminiEnrichError && err.code === 'invalid_response';
+    if (quotaReserved && !isInvalidResponse) {
       await refundAiQuota(c.env.USER_DB, dayPt, auth.userId, Date.now()).catch(() => {});
     }
     const cfColo = (c.req.raw as unknown as { cf?: { colo?: string } }).cf?.colo ?? 'unknown';

@@ -1,5 +1,6 @@
 import {
   DEFAULT_FSRS_PARAMS,
+  FsrsParamsSchema,
   type FsrsParams,
   type ReviewLog,
   type StudyCard,
@@ -122,6 +123,82 @@ export async function allocateSyncSeq(db: D1Database, userId: string): Promise<n
   return row.sync_seq;
 }
 
+const D1_MAX_IN_CHUNK = 80;
+
+function pushChunkedSeqUpdates(
+  stmts: D1PreparedStatement[],
+  db: D1Database,
+  table: 'vocab_entries' | 'cards' | 'review_logs',
+  column: 'id' | 'entry_id',
+  userId: string,
+  ids: Iterable<string>,
+): void {
+  const unique = Array.from(new Set(ids));
+  for (let i = 0; i < unique.length; i += D1_MAX_IN_CHUNK) {
+    const chunk = unique.slice(i, i + D1_MAX_IN_CHUNK);
+    const placeholders = chunk.map(() => '?').join(', ');
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE ${table}
+           SET sync_seq = (SELECT sync_seq FROM users WHERE id = ?)
+           WHERE user_id = ? AND ${column} IN (${placeholders})`,
+        )
+        .bind(userId, userId, ...chunk),
+    );
+  }
+}
+
+export interface SyncSeqTouchedEntities {
+  settings?: boolean;
+  vocabIds?: Iterable<string>;
+  cascadedEntryIds?: Iterable<string>;
+  cardIds?: Iterable<string>;
+  reviewLogIds?: Iterable<string>;
+}
+
+/**
+ * Atomically increments users.sync_seq and stamps every entity touched by a push/migration
+ * inside ONE SQLite transaction (`db.batch`). Prevents concurrent sync/pull requests from
+ * observing headSeq = S before all writes at S have committed.
+ */
+export async function commitSyncSeqBatch(
+  db: D1Database,
+  userId: string,
+  touched: SyncSeqTouchedEntities,
+): Promise<number> {
+  const stmts: D1PreparedStatement[] = [
+    db
+      .prepare('UPDATE users SET sync_seq = sync_seq + 1 WHERE id = ? RETURNING sync_seq')
+      .bind(userId),
+  ];
+
+  if (touched.settings) {
+    stmts.push(
+      db.prepare('UPDATE users SET settings_sync_seq = sync_seq WHERE id = ?').bind(userId),
+    );
+  }
+  if (touched.vocabIds) {
+    pushChunkedSeqUpdates(stmts, db, 'vocab_entries', 'id', userId, touched.vocabIds);
+  }
+  if (touched.cascadedEntryIds) {
+    pushChunkedSeqUpdates(stmts, db, 'cards', 'entry_id', userId, touched.cascadedEntryIds);
+  }
+  if (touched.cardIds) {
+    pushChunkedSeqUpdates(stmts, db, 'cards', 'id', userId, touched.cardIds);
+  }
+  if (touched.reviewLogIds) {
+    pushChunkedSeqUpdates(stmts, db, 'review_logs', 'id', userId, touched.reviewLogIds);
+  }
+
+  const results = await db.batch(stmts);
+  const firstRow = (results[0]?.results?.[0] as { sync_seq?: number } | undefined) ?? null;
+  if (!firstRow || typeof firstRow.sync_seq !== 'number') {
+    throw new Error('user_not_found');
+  }
+  return firstRow.sync_seq;
+}
+
 export async function getUserFsrsParams(db: D1Database, userId: string): Promise<FsrsParams> {
   const row = await db
     .prepare('SELECT fsrs_params_json FROM users WHERE id = ?')
@@ -129,7 +206,11 @@ export async function getUserFsrsParams(db: D1Database, userId: string): Promise
     .first<{ fsrs_params_json: string }>();
   if (!row) return DEFAULT_FSRS_PARAMS;
   try {
-    return { ...DEFAULT_FSRS_PARAMS, ...JSON.parse(row.fsrs_params_json) };
+    const parsed = FsrsParamsSchema.safeParse({
+      ...DEFAULT_FSRS_PARAMS,
+      ...(JSON.parse(row.fsrs_params_json) as Record<string, unknown>),
+    });
+    return parsed.success ? parsed.data : DEFAULT_FSRS_PARAMS;
   } catch {
     return DEFAULT_FSRS_PARAMS;
   }

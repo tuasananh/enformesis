@@ -17,7 +17,17 @@ export function createApp() {
   app.use('*', async (c, next) => {
     await next();
     c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
     c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  });
+
+  // Fail-safe default: never cache private/auth/sync API responses unless a public route opts in
+  app.use('/api/*', async (c, next) => {
+    await next();
+    if (!c.res.headers.has('cache-control')) {
+      c.header('Cache-Control', 'private, no-store');
+    }
   });
 
   // Strict pinned CORS allowlist (same-origin PWA + configured Chrome extension IDs)

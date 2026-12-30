@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import {
   DEFAULT_FSRS_PARAMS,
+  FsrsParamsSchema,
   MigrateGuestRequestSchema,
   SyncPushRequestSchema,
   UserPreferencesSchema,
@@ -15,8 +16,8 @@ import { applyReviewLog, upsertCard } from './sync/cardMutations.js';
 import { upsertVocabEntry } from './sync/entityUpserts.js';
 import { decodePullCursor, fetchPullPage } from './sync/pullCursor.js';
 import {
-  allocateSyncSeq,
   clampClientTs,
+  commitSyncSeqBatch,
   getUserFsrsParams,
   rowToCard,
   rowToReviewLog,
@@ -41,11 +42,15 @@ function safeParsePreferences(raw: string) {
 
 function safeParseFsrsParams(raw: string) {
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return { ...DEFAULT_FSRS_PARAMS, ...parsed };
+    const parsed = FsrsParamsSchema.safeParse({
+      ...DEFAULT_FSRS_PARAMS,
+      ...(JSON.parse(raw) as Record<string, unknown>),
+    });
+    if (parsed.success) return parsed.data;
   } catch {
-    return { ...DEFAULT_FSRS_PARAMS };
+    // Fall back to defaults on legacy/corrupt JSON
   }
+  return { ...DEFAULT_FSRS_PARAMS };
 }
 
 /**
@@ -208,7 +213,8 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
     return c.json(resp);
   }
 
-  const seq = await allocateSyncSeq(c.env.USER_DB, auth.userId);
+  // Stage writes with provisional sync_seq = 0, then atomically bump users.sync_seq and
+  // stamp all touched rows in ONE db.batch() transaction so concurrent pulls never miss writes.
   let fsrsParams = await getUserFsrsParams(c.env.USER_DB, auth.userId);
 
   const orderWeight: Record<string, number> = {
@@ -230,13 +236,19 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
     cards: [],
   };
 
+  let touchedSettings = false;
+  const touchedVocabIds = new Set<string>();
+  const cascadedEntryIds = new Set<string>();
+  const touchedCardIds = new Set<string>();
+  const touchedLogIds = new Set<string>();
+
   for (const m of ordered) {
     if (m.entity_type === 'settings') {
       const clampedTs = clampClientTs(m.payload.settings_updated_at, serverTime);
       const res = await c.env.USER_DB.prepare(
         `UPDATE users SET
           timezone = ?, day_start = ?, fsrs_params_json = ?, preferences_json = ?,
-          settings_updated_at = ?, settings_sync_seq = ?
+          settings_updated_at = ?
          WHERE id = ? AND settings_updated_at <= ?`,
       )
         .bind(
@@ -245,13 +257,13 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
           JSON.stringify(m.payload.fsrs_params),
           JSON.stringify(m.payload.preferences),
           clampedTs,
-          seq,
           auth.userId,
           clampedTs,
         )
         .run();
       if ((res.meta?.changes ?? 0) > 0) {
         fsrsParams = m.payload.fsrs_params;
+        touchedSettings = true;
       }
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'vocab_entry') {
@@ -259,35 +271,58 @@ syncRoutes.post('/sync/push', requireAuth, async (c) => {
         c.env.USER_DB,
         auth.userId,
         m.payload,
-        seq,
+        0,
         serverTime,
         idRemap,
       );
+      touchedVocabIds.add(res.canonicalId);
+      if (m.payload.deleted_at > 0) {
+        cascadedEntryIds.add(res.canonicalId);
+      }
       if (res.conflict) conflicts.vocab_entries.push(res.conflict);
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'card') {
-      const res = await upsertCard(c.env.USER_DB, auth.userId, m.payload, seq, serverTime, idRemap);
+      const res = await upsertCard(c.env.USER_DB, auth.userId, m.payload, 0, serverTime, idRemap);
+      if (!res.skippedMissingParent) {
+        touchedCardIds.add(res.canonicalId);
+      }
       if (!prePushCardHeads.has(res.canonicalId)) {
         prePushCardHeads.set(res.canonicalId, res.previousHeadLogId);
       }
       if (res.conflict) cardConflictsById.set(res.conflict.id, res.conflict);
       ackedMutationIds.push(m.mutation_id);
     } else if (m.entity_type === 'review_log') {
+      const canonicalCardId = idRemap[m.payload.card_id] ?? m.payload.card_id;
       const replayedCard = await applyReviewLog(
         c.env.USER_DB,
         auth.userId,
         m.payload,
-        seq,
+        0,
         idRemap,
         fsrsParams,
         prePushCardHeads,
       );
-      if (replayedCard) cardConflictsById.set(replayedCard.id, replayedCard);
+      touchedLogIds.add(m.payload.id);
+      if (replayedCard) {
+        touchedCardIds.add(canonicalCardId);
+        cardConflictsById.set(replayedCard.id, replayedCard);
+      }
       ackedMutationIds.push(m.mutation_id);
     }
   }
 
-  conflicts.cards = Array.from(cardConflictsById.values());
+  const seq = await commitSyncSeqBatch(c.env.USER_DB, auth.userId, {
+    settings: touchedSettings,
+    vocabIds: touchedVocabIds,
+    cascadedEntryIds,
+    cardIds: touchedCardIds,
+    reviewLogIds: touchedLogIds,
+  });
+
+  conflicts.cards = Array.from(cardConflictsById.values()).map((card) => ({
+    ...card,
+    sync_seq: seq,
+  }));
 
   const resp: SyncPushResponse = {
     schemaVersion: 1,
@@ -336,31 +371,47 @@ syncRoutes.post('/sync/migrate-guest', requireAuth, async (c) => {
   }
 
   const serverTime = Date.now();
-  const seq = await allocateSyncSeq(c.env.USER_DB, auth.userId);
   const fsrsParams = await getUserFsrsParams(c.env.USER_DB, auth.userId);
   const idRemap: Record<string, string> = {};
   const prePushCardHeads = new Map<string, string | null>();
+  const touchedVocabIds = new Set<string>();
+  const touchedCardIds = new Set<string>();
+  const touchedLogIds = new Set<string>();
 
   for (const v of parsed.data.vocab_entries) {
-    await upsertVocabEntry(c.env.USER_DB, auth.userId, v, seq, serverTime, idRemap);
+    const res = await upsertVocabEntry(c.env.USER_DB, auth.userId, v, 0, serverTime, idRemap);
+    touchedVocabIds.add(res.canonicalId);
   }
   for (const card of parsed.data.cards) {
-    const res = await upsertCard(c.env.USER_DB, auth.userId, card, seq, serverTime, idRemap);
+    const res = await upsertCard(c.env.USER_DB, auth.userId, card, 0, serverTime, idRemap);
+    if (!res.skippedMissingParent) {
+      touchedCardIds.add(res.canonicalId);
+    }
     if (!prePushCardHeads.has(res.canonicalId)) {
       prePushCardHeads.set(res.canonicalId, res.previousHeadLogId);
     }
   }
   for (const log of parsed.data.review_logs) {
-    await applyReviewLog(
+    const replayed = await applyReviewLog(
       c.env.USER_DB,
       auth.userId,
       log,
-      seq,
+      0,
       idRemap,
       fsrsParams,
       prePushCardHeads,
     );
+    touchedLogIds.add(log.id);
+    if (replayed) {
+      touchedCardIds.add(replayed.id);
+    }
   }
+
+  const seq = await commitSyncSeqBatch(c.env.USER_DB, auth.userId, {
+    vocabIds: touchedVocabIds,
+    cardIds: touchedCardIds,
+    reviewLogIds: touchedLogIds,
+  });
 
   const resp = {
     headSeq: seq,
