@@ -218,7 +218,8 @@ export function SettingsPage() {
         </div>
         <p className="text-xs text-stone-muted dark:text-slate-400">
           Use your own free Google AI key for unlimited AI explanations. Stored only on this device
-          — never uploaded to our servers.
+          and forwarded per-request over HTTPS to Google Gemini — never saved or logged on our
+          servers.
         </p>
         <div className="flex gap-2">
           <input
@@ -264,7 +265,7 @@ export function SettingsPage() {
           <span>Privacy, Chrome Extension permissions &amp; open-data credits</span>
           <div className="flex items-center gap-3">
             <a
-              href="/privacy#attributions"
+              href="/privacy/#attributions"
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-oxford hover:underline dark:text-indigo-300"
@@ -272,7 +273,7 @@ export function SettingsPage() {
               Data Attributions
             </a>
             <a
-              href="/privacy"
+              href="/privacy/"
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-oxford hover:underline dark:text-indigo-300"

@@ -150,7 +150,7 @@
       <main>
         <h1>Privacy Policy</h1>
         <p class="meta">
-          Effective date: December 29, 2026 · Applies to the Enformesis Chrome Extension and Web App
+          Effective date: December 30, 2026 · Applies to the Enformesis Chrome Extension and Web App
           (PWA)
         </p>
 
@@ -172,9 +172,11 @@
               >Account information (optional — only if you sign in or pair the extension):</strong
             >
             When you sign in with Google in the Enformesis Web App and pair the Chrome Extension, we
-            receive your Google account identifier (<code>sub</code>), verified email address, and
-            display name solely to authenticate your account and sync your vocabulary across
-            devices. You may also use lookups and local saves without connecting an account.
+            receive your Google account identifier (<code>sub</code>), verified email address,
+            display name, and Google profile avatar URL (<code>avatar_url</code>), plus your study
+            preferences (<code>timezone</code>, <code>day_start</code>, accent, theme, and FSRS
+            settings), solely to authenticate your account and sync your vocabulary across devices.
+            You may also use lookups and local saves without connecting an account.
           </li>
           <li>
             <strong>Vocabulary &amp; study data you actively create:</strong> When you double-click
@@ -250,34 +252,47 @@
           </li>
         </ul>
 
-        <h2>4. Infrastructure, AI Processing &amp; Security</h2>
+        <h2>4. Infrastructure, Sub-Processors, AI Processing &amp; Security</h2>
         <ul>
           <li>
-            <strong>Cloudflare Workers &amp; D1:</strong> Account and synced study data are stored
-            in Cloudflare D1 databases on Cloudflare infrastructure (primarily United States), with
-            API compute running in Singapore. Data is encrypted in transit (HTTPS/TLS) and at rest
-            (AES-256 managed by Cloudflare).
+            <strong>Cloudflare Workers, D1 &amp; Workers AI:</strong> Account and synced study data
+            are stored in Cloudflare D1 databases on Cloudflare infrastructure (including
+            cross-border storage in APAC/US data centers), with API compute pinned to Singapore
+            (<code>gcp:asia-southeast1</code>). Data is encrypted in transit (HTTPS/TLS) and at rest
+            (AES-256 managed by Cloudflare). Pronunciation audio fallback may use Cloudflare Workers
+            AI (Deepgram Aura) or live headword lookups via
+            <code>api.dictionaryapi.dev</code> (sending only the looked-up English word, never user
+            identifiers).
           </li>
           <li>
             <strong>AI contextual enrichment (Google Gemini):</strong> Only when you explicitly
             trigger AI enrichment on a word, that word and its context sentence are sent to our API
             and processed via Google Gemini to produce contextual meanings and collocations. If you
-            provide your own Gemini API key in the Web App settings, it is stored only on your
-            device in IndexedDB and is never persisted on our servers.
+            provide your own Gemini API key (BYOK) in the Web App settings, it is stored solely on
+            your device in IndexedDB and forwarded per-request over HTTPS via our API proxy to
+            Google Gemini — it is never persisted in our database or written to server logs.
           </li>
           <li>
-            <strong>Session security:</strong> Extension pairing uses single-use, hashed 8-character
-            codes that expire after 2 minutes. Access tokens expire after 15 minutes and refresh
-            tokens rotate with replay protection.
+            <strong>Session security &amp; breach response:</strong> Extension pairing uses
+            single-use, hashed 8-character codes that expire after 2 minutes. Access tokens expire
+            after 15 minutes and refresh tokens rotate with replay protection. In the event of a
+            personal data breach posing risk to users, we notify affected users and competent
+            authorities within 72 hours.
           </li>
         </ul>
 
         <h2>5. Data Retention &amp; Your Controls</h2>
         <ul>
           <li>
+            <strong>Retention windows:</strong> Active vocabulary, review logs, and account profile
+            data are retained while your account remains active. Expired pairing codes and
+            short-lived rate-limit buckets expire automatically; revoked/expired sessions expire
+            after 90 days.
+          </li>
+          <li>
             <strong>Disconnect anytime:</strong> Click <em>Disconnect</em> inside the extension
-            Account drawer to immediately clear stored tokens and local account-bound queue items on
-            that browser.
+            Account drawer to revoke the extension session and clear stored tokens and local
+            account-bound queue items on that browser.
           </li>
           <li>
             <strong>Export your data:</strong> You can export all saved vocabulary, cards, and
@@ -285,11 +300,15 @@
             Enformesis Web App.
           </li>
           <li>
-            <strong>Deletion &amp; privacy rights (including Vietnam Decree 13/2023/NĐ-CP):</strong>
-            You have the right to access, correct, export, or request permanent deletion of your
-            account and synced data, and to withdraw consent at any time. To request account
-            deletion or exercise your rights, email us at
-            <a href="mailto:tuasananh@gmail.com">tuasananh@gmail.com</a>. We process deletion
+            <strong
+              >Deletion &amp; privacy rights (Vietnam Law No. 91/2025/QH15 &amp; Decree
+              356/2025/NĐ-CP):</strong
+            >
+            Under Vietnam’s Personal Data Protection Law (Law No. 91/2025/QH15, effective January 1,
+            2026) and guiding Decree No. 356/2025/NĐ-CP, you have the right to know, access,
+            correct, export, restrict processing, withdraw consent, or request permanent deletion of
+            your account and synced data. To request account deletion or exercise your rights, email
+            us at <a href="mailto:tuasananh@gmail.com">tuasananh@gmail.com</a>. We process deletion
             requests within 72 hours.
           </li>
         </ul>
@@ -301,7 +320,19 @@
         </p>
 
         <h2 id="attributions">7. Open-Data &amp; Dictionary Attributions</h2>
-        <p>Enformesis’s built-in dictionary incorporates open-licensed lexical resources:</p>
+        <p>
+          Enformesis’s built-in dictionary incorporates open-licensed lexical resources. Entries
+          derived from CC BY-SA 4.0 datasets are normalized (lemmatized, POS-grouped, and indexed)
+          and remain available under
+          <a
+            href="https://creativecommons.org/licenses/by-sa/4.0/"
+            target="_blank"
+            rel="noopener noreferrer"
+            >CC BY-SA 4.0</a
+          >
+          (Adapter’s License) with no DRM or downstream licensing restrictions on returned
+          dictionary entries:
+        </p>
         <ul>
           <li>
             <strong>Skypedia English–Vietnamese Dictionary</strong>
@@ -313,7 +344,7 @@
               >CC BY-SA 4.0</a
             >
             (derived from Wiktionary, vntk/dictionary, and Hồ Ngọc Đức’s Vietnamese dictionary).
-            Derivative EN–VI lexical rows inherit CC BY-SA 4.0.
+            Normalized EN–VI lexical rows inherit CC BY-SA 4.0.
           </li>
           <li>
             <strong>Wiktionary English Extract (kaikki.org)</strong> — Licensed under
@@ -323,7 +354,8 @@
               rel="noopener noreferrer"
               >CC BY-SA 4.0</a
             >
-            + GFDL (English definitions, examples, and synonyms).
+            + GFDL (English definitions, examples, and synonyms). Normalized derivative rows inherit
+            CC BY-SA 4.0.
           </li>
           <li>
             <strong>Word Atlas (词光)</strong> (<code>designfuchen/word-atlas</code>) — Licensed
@@ -338,20 +370,35 @@
             learner definitions).
           </li>
           <li>
-            <strong>Pearson Academic Collocation List (ACL)</strong> (Ackermann &amp; Chen /
-            Pearson) — Free pedagogical academic collocation resource.
-          </li>
-          <li>
-            <strong>Academic Word List (AWL)</strong> (Averil Coxhead, Victoria University of
-            Wellington) — Sublists 1–10 and academic word families.
-          </li>
-          <li>
-            <strong>FrequencyWords</strong> (<code>hermitdave/FrequencyWords</code>) — MIT / CC
-            BY-SA 4.0 (headword frequency rankings).
+            <strong>FrequencyWords</strong> (<code>hermitdave/FrequencyWords</code>) — Data licensed
+            under
+            <a
+              href="https://creativecommons.org/licenses/by-sa/4.0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              >CC BY-SA 4.0</a
+            >
+            (OpenSubtitles corpus lineage; repository scripts MIT) for headword frequency rankings.
           </li>
           <li>
             <strong>English Lemmatization List</strong> (Michal Měchura,
-            <code>michmech/lemmatization-lists</code>) — Open inflected-to-lemma mapping dataset.
+            <code>michmech/lemmatization-lists</code>) — Licensed under
+            <a
+              href="https://opendatacommons.org/licenses/odbl/1-0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              >ODbL 1.0</a
+            >
+            (stored in an isolated inflected-to-lemma lookup table).
+          </li>
+          <li>
+            <strong>Pearson Academic Collocation List (ACL)</strong> (Ackermann &amp; Chen /
+            Pearson) — Non-commercial pedagogical academic collocation reference.
+          </li>
+          <li>
+            <strong>Academic Word List (AWL)</strong> (Averil Coxhead, Victoria University of
+            Wellington) — Sublists 1–10 and academic word families (non-commercial educational study
+            reference).
           </li>
           <li>
             <strong>Free Dictionary API</strong> (<code>dictionaryapi.dev</code>) — Live lookup
@@ -365,17 +412,21 @@
         <p>
           Enformesis là tiện ích tra cứu và lưu từ vựng để ôn tập ngắt quãng (spaced repetition).
           Khi bạn đăng nhập bằng Google và ghép nối tiện ích, chúng tôi chỉ lưu email, mã tài khoản
-          Google, tên hiển thị và dữ liệu học tập bạn chủ động tạo (từ vựng, câu ví dụ, tiêu đề/địa
-          chỉ trang nguồn khi bạn bấm Lưu, và lịch sử ôn tập). Chúng tôi không theo dõi lịch sử
-          duyệt web ngầm, không chèn quảng cáo, không bán hoặc chia sẻ dữ liệu người dùng.
+          Google, tên hiển thị, ảnh đại diện (<code>avatar_url</code>), múi giờ/tùy chọn học tập và
+          dữ liệu bạn chủ động tạo (từ vựng, câu ví dụ, tiêu đề/địa chỉ trang nguồn khi bạn bấm Lưu,
+          và lịch sử ôn tập). Chúng tôi không theo dõi lịch sử duyệt web ngầm, không chèn quảng cáo,
+          không bán hoặc chia sẻ dữ liệu người dùng.
         </p>
         <p>
           Dữ liệu đồng bộ được lưu trên hạ tầng Cloudflare D1 (mã hóa TLS khi truyền và AES-256 khi
           lưu). Tính năng giải thích ngữ cảnh bằng AI chỉ gửi từ và câu ví dụ tới Google Gemini khi
-          bạn chủ động bấm nút AI. Theo Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân, bạn có
-          quyền truy cập, xuất bản sao lưu JSON trong mục Cài đặt, ngắt kết nối tiện ích bất cứ lúc
-          nào, hoặc gửi yêu cầu xóa toàn bộ tài khoản qua email
-          <a href="mailto:tuasananh@gmail.com">tuasananh@gmail.com</a> (xử lý trong vòng 72 giờ).
+          bạn chủ động bấm nút AI (khóa Gemini cá nhân BYOK chỉ lưu trong IndexedDB trên thiết bị và
+          được chuyển tiếp trực tiếp qua HTTPS cho từng yêu cầu, không lưu trên máy chủ). Theo Luật
+          Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP (có hiệu lực từ
+          01/01/2026), bạn có quyền truy cập, chỉnh sửa, xuất bản sao lưu JSON trong mục Cài đặt,
+          rút lại sự đồng ý, ngắt kết nối tiện ích bất cứ lúc nào, hoặc gửi yêu cầu xóa toàn bộ tài
+          khoản qua email <a href="mailto:tuasananh@gmail.com">tuasananh@gmail.com</a> (xử lý trong
+          vòng 72 giờ).
         </p>
       </main>
     </div>
