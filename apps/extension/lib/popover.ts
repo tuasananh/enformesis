@@ -358,21 +358,32 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     frame.contextSentence = frame.contextSentence.trim();
     frame.saveLabel = 'Saving…';
     renderCurrentFrame();
-    const res = (await chrome.runtime.sendMessage({
-      type: 'CAPTURE_VOCAB',
-      term: frame.term,
-      lookup: frame.lookupData,
-      keepExactForm,
-      aiInferredPos: frame.aiResult?.inferred_pos ?? null,
-      enMeaning: frame.aiResult?.contextual_en_meaning,
-      viMeaning: frame.aiResult?.contextual_vi_meaning,
-      collocations: frame.aiResult?.collocations,
-      contextSentence: frame.contextSentence,
-      sourceSite: rootSource.sourceSite,
-      sourceTitle: rootSource.sourceTitle,
-      sourceUrl: rootSource.sourceUrl,
-      mediaTimestampSec: rootSource.mediaTimestampSec,
-    })) as CaptureMessageResponse;
+    let res: CaptureMessageResponse;
+    try {
+      res = (await chrome.runtime.sendMessage({
+        type: 'CAPTURE_VOCAB',
+        term: frame.term,
+        lookup: frame.lookupData,
+        keepExactForm,
+        aiInferredPos: frame.aiResult?.inferred_pos ?? null,
+        enMeaning: frame.aiResult?.contextual_en_meaning,
+        viMeaning: frame.aiResult?.contextual_vi_meaning,
+        collocations: frame.aiResult?.collocations,
+        contextSentence: frame.contextSentence,
+        sourceSite: rootSource.sourceSite,
+        sourceTitle: rootSource.sourceTitle,
+        sourceUrl: rootSource.sourceUrl,
+        mediaTimestampSec: rootSource.mediaTimestampSec,
+      })) as CaptureMessageResponse;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Extension connection lost';
+      res = {
+        ok: false,
+        error: msg.includes('context invalidated')
+          ? 'Extension updated — please refresh this page to save.'
+          : msg,
+      };
+    }
     if (closed) return;
 
     if (res?.ok) {

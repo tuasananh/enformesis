@@ -37,7 +37,10 @@ describe('Extension background SUGGEST_TERMS typeahead handler', () => {
       limit: 6,
     })) as SuggestMessageResponse;
 
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:8787/api/lookup/suggest?q=ex&limit=6');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8787/api/lookup/suggest?q=ex&limit=6',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(res).toEqual({ ok: true, data: payload });
   });
 

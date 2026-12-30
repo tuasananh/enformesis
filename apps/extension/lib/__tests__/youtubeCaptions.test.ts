@@ -283,5 +283,19 @@ describe('YouTube caption & transcript helpers', () => {
       sourceUrl: 'https://www.youtube.com/watch?v=abc123&t=42s',
       mediaTimestampSec: 42,
     });
+
+    // YouTube Shorts URL is canonicalized to /watch?v=<id>&t=<sec>s
+    expect(
+      buildYouTubeSourceMetadata(
+        doc as unknown as Document,
+        'https://www.youtube.com/shorts/shortVid99?feature=share',
+        liveSeg as unknown as HTMLElement,
+      ),
+    ).toEqual({
+      sourceSite: 'youtube',
+      sourceTitle: 'Climate Adaptation Lecture',
+      sourceUrl: 'https://www.youtube.com/watch?v=shortVid99&t=42s',
+      mediaTimestampSec: 42,
+    });
   });
 });

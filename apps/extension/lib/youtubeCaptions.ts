@@ -237,7 +237,10 @@ function extractTranscriptTimestampSec(captionEl: HTMLElement | null): number | 
 }
 
 export function findYouTubeVideo(doc: Document = document): HTMLVideoElement | null {
-  return doc.querySelector<HTMLVideoElement>('video.html5-main-video, video');
+  return (
+    doc.querySelector<HTMLVideoElement>('ytd-reel-video-renderer[is-active] video') ??
+    doc.querySelector<HTMLVideoElement>('video.html5-main-video, video')
+  );
 }
 
 export function buildYouTubeSourceMetadata(
@@ -254,6 +257,12 @@ export function buildYouTubeSourceMetadata(
   let sourceUrl = href;
   try {
     const url = new URL(href);
+    const shortsMatch = /^\/shorts\/([A-Za-z0-9_-]{6,})/.exec(url.pathname);
+    if (shortsMatch?.[1]) {
+      url.pathname = '/watch';
+      url.search = '';
+      url.searchParams.set('v', shortsMatch[1]);
+    }
     if (mediaTimestampSec !== null) {
       url.searchParams.set('t', `${mediaTimestampSec}s`);
     }

@@ -51,6 +51,7 @@ const PRIVILEGED_MESSAGE_TYPES = new Set<ExtMessage['type']>([
 ]);
 
 export const CONTEXT_MENU_LOOKUP_ID = 'enformesis-lookup-selection';
+const SW_FETCH_TIMEOUT_MS = 12_000;
 
 function safeSourceSiteFromUrl(rawUrl: string | undefined): string {
   if (!rawUrl) return 'pdf';
@@ -65,6 +66,7 @@ function safeSourceSiteFromUrl(rawUrl: string | undefined): string {
 export async function handleContextMenuLookup(
   selectionText: string | undefined,
   tab?: { id?: number; windowId?: number; url?: string; title?: string },
+  frameId?: number,
 ): Promise<'popover' | 'popup' | 'window' | 'ignored'> {
   const term = (selectionText ?? '').trim().replace(/\s+/g, ' ');
   if (!term || term.length > 120) return 'ignored';
@@ -73,7 +75,11 @@ export async function handleContextMenuLookup(
   if (typeof tab?.id === 'number' && typeof chrome.tabs?.sendMessage === 'function') {
     try {
       const msg: ContentScriptMessage = { type: 'OPEN_CONTEXT_LOOKUP', term };
-      const res = (await chrome.tabs.sendMessage(tab.id, msg)) as ContentScriptAck | undefined;
+      const res = (
+        typeof frameId === 'number'
+          ? await chrome.tabs.sendMessage(tab.id, msg, { frameId })
+          : await chrome.tabs.sendMessage(tab.id, msg)
+      ) as ContentScriptAck | undefined;
       if (res?.ok) return 'popover';
     } catch {
       // Content script cannot run on PDFs, chrome:// pages, Chrome Web Store, etc.
@@ -81,7 +87,9 @@ export async function handleContextMenuLookup(
   }
 
   // Fallback for PDFs & restricted pages: open the Spotlight popup pre-filled with the term.
-  await writePendingContextLookup({
+  // Kick off storage write concurrently with openPopup so the transient user gesture is less
+  // likely to expire while Popup subscribes to storage.onChanged as well.
+  const writePromise = writePendingContextLookup({
     term,
     sourceSite: safeSourceSiteFromUrl(tab?.url),
     sourceTitle: tab?.title || 'Chrome PDF / Web',
@@ -91,15 +99,18 @@ export async function handleContextMenuLookup(
 
   if (typeof chrome.action?.openPopup === 'function') {
     try {
-      if (typeof tab?.windowId === 'number') {
-        await chrome.action.openPopup({ windowId: tab.windowId });
-      } else {
-        await chrome.action.openPopup();
-      }
+      const openPromise =
+        typeof tab?.windowId === 'number'
+          ? chrome.action.openPopup({ windowId: tab.windowId })
+          : chrome.action.openPopup();
+      await Promise.all([writePromise, openPromise]);
       return 'popup';
     } catch {
+      await writePromise;
       // Older Chromium or unavailable action popup — fall through to standalone popup window.
     }
+  } else {
+    await writePromise;
   }
 
   if (typeof chrome.windows?.create === 'function') {
@@ -149,7 +160,9 @@ async function handleLookup(term: string): Promise<LookupMessageResponse> {
   try {
     const settings = await readSettings();
     const base = settings.apiOrigin.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/lookup?term=${encodeURIComponent(term.trim())}`);
+    const res = await fetch(`${base}/api/lookup?term=${encodeURIComponent(term.trim())}`, {
+      signal: AbortSignal.timeout(SW_FETCH_TIMEOUT_MS),
+    });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const data = (await res.json()) as LookupResponse;
     return { ok: true, data };
@@ -163,7 +176,7 @@ async function handleSuggest(query: string, limit = 8): Promise<SuggestMessageRe
     const settings = await readSettings();
     const base = settings.apiOrigin.replace(/\/+$/, '');
     const url = `${base}/api/lookup/suggest?q=${encodeURIComponent(query.trim())}&limit=${limit}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(SW_FETCH_TIMEOUT_MS) });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const data = (await res.json()) as SuggestResponse;
     return { ok: true, data };
@@ -188,7 +201,7 @@ async function handleFetchAudio(term: string, accent: 'uk' | 'us'): Promise<Audi
     const base = settings.apiOrigin.replace(/\/+$/, '');
     const res = await fetch(
       `${base}/api/audio/tts?text=${encodeURIComponent(term.trim())}&accent=${accent}`,
-      { mode: 'cors' },
+      { mode: 'cors', signal: AbortSignal.timeout(SW_FETCH_TIMEOUT_MS) },
     );
     if (!res.ok) return { ok: false, error: `Audio HTTP ${res.status}` };
     const contentType =
@@ -227,6 +240,7 @@ async function handlePairExchange(pairCode: string): Promise<PairExchangeRespons
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ pair_code: pairCode, device_label: 'Desktop Chromium Extension' }),
+      signal: AbortSignal.timeout(SW_FETCH_TIMEOUT_MS),
     });
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
@@ -318,6 +332,12 @@ export async function dispatchExtMessage(
     }
     case 'DISCONNECT': {
       const current = await readAuth();
+      if (current.accessToken) {
+        await apiFetchAuthed('/api/auth/logout', {
+          method: 'POST',
+          signal: AbortSignal.timeout(4_000),
+        }).catch(() => {});
+      }
       await clearAuth();
       if (current.user?.id) {
         await removeLocalFallbackCapturesForUser(current.user.id);
@@ -358,7 +378,7 @@ export default defineBackground(() => {
   });
 
   chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
-    if (changeInfo.status === 'loading' || changeInfo.status === 'complete') {
+    if (changeInfo.status === 'complete') {
       void handleFocusedTabUpdated(tabId);
     }
   });
@@ -371,7 +391,7 @@ export default defineBackground(() => {
 
   chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId !== CONTEXT_MENU_LOOKUP_ID || !info.selectionText) return;
-    void handleContextMenuLookup(info.selectionText, tab);
+    void handleContextMenuLookup(info.selectionText, tab, info.frameId);
   });
 
   chrome.runtime.onMessage.addListener((message: ExtMessage, sender, sendResponse) => {

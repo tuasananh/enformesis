@@ -125,7 +125,10 @@ describe('Enformesis Extension storage and background messaging', () => {
       type: 'LOOKUP_TERM',
       term: 'ubiquitous',
     })) as LookupMessageResponse;
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:8787/api/lookup?term=ubiquitous');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8787/api/lookup?term=ubiquitous',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(lookup).toMatchObject({ ok: true, data: { term: 'ubiquitous' } });
 
     const capture = (await dispatchExtMessage({

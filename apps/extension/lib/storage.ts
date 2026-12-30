@@ -38,12 +38,13 @@ export const DEFAULT_EXT_SETTINGS: ExtensionSettings = {
 };
 
 export const SETTINGS_STORAGE_KEY = 'enformesis_settings';
+export const PENDING_CONTEXT_LOOKUP_KEY = 'enformesis_pending_context_lookup';
 
 const KEYS = {
   settings: SETTINGS_STORAGE_KEY,
   auth: 'enformesis_auth',
   localCaptures: 'enformesis_local_captures',
-  pendingContextLookup: 'enformesis_pending_context_lookup',
+  pendingContextLookup: PENDING_CONTEXT_LOOKUP_KEY,
 } as const;
 
 export interface PendingContextLookup {
@@ -61,13 +62,20 @@ export async function readSettings(): Promise<ExtensionSettings> {
   const stored = (res[KEYS.settings] as Partial<ExtensionSettings> | undefined) ?? {};
   const defaultFocusScope: FocusScope = stored.defaultFocusScope === 'tab' ? 'tab' : 'all';
   const defaultAccent = stored.defaultAccent === 'us' ? 'us' : 'uk';
+  // In production builds, pin API & PWA origins to the verified Enformesis production host
+  // so stored settings can never redirect Bearer/refresh tokens to an untrusted origin.
+  const allowCustomOrigin = !import.meta.env.PROD;
   return {
     apiOrigin:
-      typeof stored.apiOrigin === 'string' && stored.apiOrigin.trim().length > 0
+      allowCustomOrigin &&
+      typeof stored.apiOrigin === 'string' &&
+      stored.apiOrigin.trim().length > 0
         ? stored.apiOrigin
         : DEFAULT_EXT_SETTINGS.apiOrigin,
     pwaOrigin:
-      typeof stored.pwaOrigin === 'string' && stored.pwaOrigin.trim().length > 0
+      allowCustomOrigin &&
+      typeof stored.pwaOrigin === 'string' &&
+      stored.pwaOrigin.trim().length > 0
         ? stored.pwaOrigin
         : DEFAULT_EXT_SETTINGS.pwaOrigin,
     doubleClickEnabled:
@@ -193,18 +201,23 @@ export async function removeLocalFallbackCapturesForUser(userId: string): Promis
   });
 }
 
+function getPendingLookupStorage(): chrome.storage.StorageArea {
+  return chrome.storage.session ?? chrome.storage.local;
+}
+
 export async function writePendingContextLookup(lookup: PendingContextLookup): Promise<void> {
-  await chrome.storage.local.set({ [KEYS.pendingContextLookup]: lookup });
+  await getPendingLookupStorage().set({ [KEYS.pendingContextLookup]: lookup });
 }
 
 export async function consumePendingContextLookup(
   now = Date.now(),
 ): Promise<PendingContextLookup | null> {
-  const res = await chrome.storage.local.get(KEYS.pendingContextLookup);
+  const area = getPendingLookupStorage();
+  const res = await area.get(KEYS.pendingContextLookup);
   const raw = res[KEYS.pendingContextLookup] as Partial<PendingContextLookup> | undefined;
   if (!raw || typeof raw !== 'object') return null;
 
-  await chrome.storage.local.remove(KEYS.pendingContextLookup);
+  await area.remove(KEYS.pendingContextLookup);
 
   const term = typeof raw.term === 'string' ? raw.term.trim() : '';
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : 0;

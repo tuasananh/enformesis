@@ -16,10 +16,14 @@ import {
   findYouTubeVideo,
   YOUTUBE_CAPTION_SELECTOR,
 } from '../lib/youtubeCaptions';
+import { initYouTubeCaptionIntegration } from '../lib/youtubeIntegration';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
   main() {
+    if (window.location.hostname.endsWith('youtube.com')) {
+      initYouTubeCaptionIntegration();
+    }
     let lastContextMenuPoint: { x: number; y: number; at: number } | null = null;
 
     document.addEventListener(

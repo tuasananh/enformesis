@@ -8,8 +8,10 @@ import type {
 } from '../../lib/messages';
 import { readRecentLookups } from '../../lib/recentLookups';
 import {
+  clearAuth,
   consumePendingContextLookup,
   DEFAULT_EXT_SETTINGS,
+  PENDING_CONTEXT_LOOKUP_KEY,
   writeSettings,
   type ExtensionAuthState,
   type ExtensionSettings,
@@ -106,12 +108,35 @@ export function PopupApp() {
       }
     });
 
+    const onStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (
+        (areaName === 'session' || areaName === 'local') &&
+        PENDING_CONTEXT_LOOKUP_KEY in changes &&
+        changes[PENDING_CONTEXT_LOOKUP_KEY]?.newValue
+      ) {
+        void consumePendingContextLookup().then((pending) => {
+          if (!cancelled && pending) {
+            startFreshLookup(pending.term, {
+              sourceSite: pending.sourceSite,
+              sourceTitle: pending.sourceTitle,
+              sourceUrl: pending.sourceUrl,
+            });
+          }
+        });
+      }
+    };
+    chrome.storage?.onChanged?.addListener(onStorageChange);
+
     const focusTimer = window.setTimeout(() => {
       searchInputRef.current?.focus();
     }, 30);
 
     return () => {
       cancelled = true;
+      chrome.storage?.onChanged?.removeListener(onStorageChange);
       window.clearTimeout(focusTimer);
     };
   }, [setRecentLookups, startFreshLookup]);
@@ -224,6 +249,7 @@ export function PopupApp() {
   };
 
   const commitApiOrigin = async () => {
+    if (!import.meta.env.DEV) return;
     const trimmed = apiOriginDraft.trim().replace(/\/+$/, '');
     if (!trimmed || trimmed === settings.apiOrigin) return;
     if (!isSafeHttpUrl(trimmed)) {
@@ -231,14 +257,24 @@ export function PopupApp() {
       setApiOriginDraft(settings.apiOrigin);
       return;
     }
+    const parsed = new URL(trimmed);
+    const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (!isLocalHost && parsed.protocol !== 'https:') {
+      setErrorMsg('Remote server address must use https://');
+      setApiOriginDraft(settings.apiOrigin);
+      return;
+    }
     setErrorMsg(null);
+    // Clear stored auth tokens before switching origins so tokens are never sent to a different server
+    await clearAuth();
     const isLocalApi = trimmed.includes('localhost:8787') || trimmed.includes('127.0.0.1:8787');
     const next = await writeSettings({
       apiOrigin: trimmed,
       pwaOrigin: isLocalApi ? 'http://localhost:5173' : trimmed,
     });
     setSettings(next);
-    setStatusMsg(`Updated server address to ${trimmed}`);
+    await refreshStatusAndRecent();
+    setStatusMsg(`Updated server address to ${trimmed} (re-connect required)`);
   };
 
   const updateSetting = <K extends keyof ExtensionSettings>(

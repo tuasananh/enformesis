@@ -2,6 +2,7 @@ import type { AudioMessageResponse } from './messages';
 
 let sharedAudioCtx: AudioContext | null = null;
 let activeSource: AudioBufferSourceNode | null = null;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
 
 function getOrCreateAudioContext(): AudioContext | null {
   const Ctor =
@@ -25,13 +26,23 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
 
 function speakWithBrowserTts(term: string, accent: 'uk' | 'us'): boolean {
   if (!('speechSynthesis' in window)) return false;
-  const voices = window.speechSynthesis.getVoices();
-  if (voices.length === 0) return false;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(term);
-  utterance.lang = accent === 'us' ? 'en-US' : 'en-GB';
-  window.speechSynthesis.speak(utterance);
-  return true;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(term);
+    utterance.lang = accent === 'us' ? 'en-US' : 'en-GB';
+    utterance.onend = () => {
+      if (activeUtterance === utterance) activeUtterance = null;
+    };
+    utterance.onerror = () => {
+      if (activeUtterance === utterance) activeUtterance = null;
+    };
+    activeUtterance = utterance;
+    window.speechSynthesis.speak(utterance);
+    return true;
+  } catch {
+    activeUtterance = null;
+    return false;
+  }
 }
 
 /**

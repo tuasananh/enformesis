@@ -170,27 +170,29 @@ export function SettingsDrawer({
         </div>
       </div>
 
-      <div className="server-field">
-        <span className="sub">Server Address (Advanced)</span>
-        <div className="row">
-          <input
-            className="input"
-            value={apiOriginDraft}
-            onChange={(e) => onApiOriginDraftChange(e.target.value)}
-            onBlur={onCommitApiOrigin}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                onCommitApiOrigin();
-              }
-            }}
-            placeholder="https://enformesis-api.iamkilkuwu.workers.dev"
-          />
-          <button type="button" className="btn btn-sec btn-sm" onClick={onCommitApiOrigin}>
-            Save
-          </button>
+      {import.meta.env.DEV && (
+        <div className="server-field">
+          <span className="sub">Server Address (Dev Only)</span>
+          <div className="row">
+            <input
+              className="input"
+              value={apiOriginDraft}
+              onChange={(e) => onApiOriginDraftChange(e.target.value)}
+              onBlur={onCommitApiOrigin}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onCommitApiOrigin();
+                }
+              }}
+              placeholder="http://localhost:8787"
+            />
+            <button type="button" className="btn btn-sec btn-sm" onClick={onCommitApiOrigin}>
+              Save
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

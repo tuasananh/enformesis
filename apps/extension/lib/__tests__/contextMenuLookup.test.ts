@@ -16,18 +16,26 @@ describe('Context menu lookup flow', () => {
       .spyOn(chrome.tabs, 'sendMessage')
       .mockResolvedValueOnce({ ok: true } as never);
 
-    const outcome = await handleContextMenuLookup('  take   for granted  ', {
-      id: 7,
-      windowId: 1,
-      url: 'https://www.bbc.com/news/article',
-      title: 'BBC Article',
-    });
+    const outcome = await handleContextMenuLookup(
+      '  take   for granted  ',
+      {
+        id: 7,
+        windowId: 1,
+        url: 'https://www.bbc.com/news/article',
+        title: 'BBC Article',
+      },
+      12,
+    );
 
     expect(outcome).toBe('popover');
-    expect(sendMessageSpy).toHaveBeenCalledWith(7, {
-      type: 'OPEN_CONTEXT_LOOKUP',
-      term: 'take for granted',
-    });
+    expect(sendMessageSpy).toHaveBeenCalledWith(
+      7,
+      {
+        type: 'OPEN_CONTEXT_LOOKUP',
+        term: 'take for granted',
+      },
+      { frameId: 12 },
+    );
     expect(await consumePendingContextLookup()).toBeNull();
   });
 

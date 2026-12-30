@@ -1,5 +1,13 @@
 import { clearAuth, readAuth, readSettings, writeAuth, type ExtensionAuthState } from './storage';
 
+const DEFAULT_SW_TIMEOUT_MS = 12_000;
+const ENRICH_SW_TIMEOUT_MS = 25_000;
+
+function withTimeoutSignal(init: RequestInit, timeoutMs: number): AbortSignal {
+  if (init.signal) return init.signal;
+  return AbortSignal.timeout(timeoutMs);
+}
+
 let inFlightRefresh: Promise<ExtensionAuthState | null> | null = null;
 
 async function refreshAccessTokenSingleFlight(
@@ -26,6 +34,7 @@ async function refreshAccessTokenSingleFlight(
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ refresh_token: currentAuth.refreshToken }),
+        signal: AbortSignal.timeout(DEFAULT_SW_TIMEOUT_MS),
       });
 
       if (!refRes.ok) {
@@ -68,7 +77,12 @@ export async function apiFetchAuthed(path: string, init: RequestInit = {}): Prom
     headers.set('authorization', `Bearer ${auth.accessToken}`);
   }
 
-  const res = await fetch(`${base}${path}`, { ...init, headers });
+  const timeoutMs = path.includes('/lookup/enrich') ? ENRICH_SW_TIMEOUT_MS : DEFAULT_SW_TIMEOUT_MS;
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers,
+    signal: withTimeoutSignal(init, timeoutMs),
+  });
   if (res.status !== 401 || !auth.refreshToken) {
     return res;
   }
@@ -80,5 +94,9 @@ export async function apiFetchAuthed(path: string, init: RequestInit = {}): Prom
 
   const retryHeaders = new Headers(init.headers);
   retryHeaders.set('authorization', `Bearer ${rotated.accessToken}`);
-  return fetch(`${base}${path}`, { ...init, headers: retryHeaders });
+  return fetch(`${base}${path}`, {
+    ...init,
+    headers: retryHeaders,
+    signal: withTimeoutSignal(init, timeoutMs),
+  });
 }
