@@ -41,7 +41,18 @@ const KEYS = {
   settings: 'enformesis_settings',
   auth: 'enformesis_auth',
   localCaptures: 'enformesis_local_captures',
+  pendingContextLookup: 'enformesis_pending_context_lookup',
 } as const;
+
+export interface PendingContextLookup {
+  term: string;
+  sourceSite: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  createdAt: number;
+}
+
+const PENDING_CONTEXT_LOOKUP_TTL_MS = 30_000;
 
 export async function readSettings(): Promise<ExtensionSettings> {
   const res = await chrome.storage.local.get(KEYS.settings);
@@ -178,4 +189,38 @@ export async function removeLocalFallbackCapturesForUser(userId: string): Promis
     await chrome.storage.local.set({ [KEYS.localCaptures]: remaining });
     return remaining.length;
   });
+}
+
+export async function writePendingContextLookup(lookup: PendingContextLookup): Promise<void> {
+  await chrome.storage.local.set({ [KEYS.pendingContextLookup]: lookup });
+}
+
+export async function consumePendingContextLookup(
+  now = Date.now(),
+): Promise<PendingContextLookup | null> {
+  const res = await chrome.storage.local.get(KEYS.pendingContextLookup);
+  const raw = res[KEYS.pendingContextLookup] as Partial<PendingContextLookup> | undefined;
+  if (!raw || typeof raw !== 'object') return null;
+
+  await chrome.storage.local.remove(KEYS.pendingContextLookup);
+
+  const term = typeof raw.term === 'string' ? raw.term.trim() : '';
+  const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : 0;
+  if (!term || now - createdAt > PENDING_CONTEXT_LOOKUP_TTL_MS || createdAt - now > 5_000) {
+    return null;
+  }
+
+  return {
+    term,
+    sourceSite:
+      typeof raw.sourceSite === 'string' && raw.sourceSite.trim().length > 0
+        ? raw.sourceSite.trim()
+        : 'pdf',
+    sourceTitle:
+      typeof raw.sourceTitle === 'string' && raw.sourceTitle.trim().length > 0
+        ? raw.sourceTitle.trim()
+        : 'Chrome PDF / Web',
+    sourceUrl: typeof raw.sourceUrl === 'string' ? raw.sourceUrl : '',
+    createdAt,
+  };
 }

@@ -72,8 +72,8 @@ KEY FEATURES
 • Spotlight Popup Search (English & Vietnamese)
   Click the Enformesis toolbar icon to search by English word or Vietnamese meaning (with or without Vietnamese diacritics), browse recent lookups, and drill down into unfamiliar words inside definitions with full breadcrumb history.
 
-• Right-Click Save on PDFs & Selections
-  Highlight any word or phrase in Chrome's built-in PDF viewer or on any webpage and choose "Save to Enformesis" from the right-click context menu.
+• Right-Click Lookup on Webpages & PDFs
+  Highlight any word or multi-word phrase on any webpage or in Chrome's built-in PDF viewer and choose "Look up '...'" from the right-click context menu to read definitions first, then save if you want it.
 
 • Optional AI Contextual Explanations
   Click "AI" inside the lookup card when you want a contextual explanation tailored to the exact sentence you are reading.
@@ -121,13 +121,13 @@ Enformesis helps users look up English vocabulary in context on webpages, YouTub
 - **`activeTab`**:
 
   ```text
-  Reads the active tab's title and URL only when the user explicitly clicks the "Save to Enformesis" right-click context menu item (such as in Chrome's PDF viewer) or opens the extension popup to start tab-scoped Focus Mode.
+  Reads the active tab's title and URL only when the user explicitly clicks the "Look up '...'" right-click context menu item (such as in Chrome's PDF viewer) or opens the extension popup to start tab-scoped Focus Mode.
   ```
 
 - **`contextMenus`**:
 
   ```text
-  Adds a single "Save '%s' to Enformesis" item to the text-selection right-click menu so users can save vocabulary from webpages and Chrome's built-in PDF viewer.
+  Adds a single "Look up '%s'" item to the text-selection right-click menu so users can look up selected words or phrases on webpages and in Chrome's built-in PDF viewer before deciding to save them.
   ```
 
 - **`alarms`**:
@@ -188,7 +188,7 @@ Paste this into the _Testing instructions_ / _Notes for reviewer_ box to speed u
 No login is required to test the core features:
 1. Open any English article (e.g., Wikipedia) and double-click any English word. The Enformesis lookup popover appears with English/Vietnamese definitions, UK/US pronunciation audio, and a Save button (which saves locally when unpaired).
 2. Click the Enformesis toolbar icon to open the Spotlight popup, type an English word (e.g., "mitigate") or Vietnamese term (e.g., "pho bien"), and press Enter.
-3. Highlight any word on a webpage or in a PDF, right-click, and select "Save '...' to Enformesis".
+3. Highlight any word or phrase on a webpage or in a PDF, right-click, and select "Look up '...'" to open the lookup card (or Spotlight popup on PDFs) and optionally save it.
 4. Open the toolbar popup -> click "Focus" in the bottom dock -> start a timed Focus Mode session to confirm double-click popups pause and the toolbar badge updates.
 5. Open any YouTube video with captions enabled and double-click a word in the caption overlay or transcript panel to confirm the video pauses and captures the ?t= timestamp.
 Optional account sync can be tested by opening https://enformesis-api.iamkilkuwu.workers.dev/pair, signing in with Google, generating an 8-character code, and pasting it into the popup's Account drawer.

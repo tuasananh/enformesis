@@ -21,6 +21,12 @@ interface UsePopupSearchOptions {
   onError: (msg: string | null) => void;
 }
 
+export interface PopupLookupSource {
+  sourceSite: string;
+  sourceTitle: string;
+  sourceUrl: string;
+}
+
 export function usePopupSearch({
   onBeforeFreshLookup,
   onStatusReload,
@@ -30,6 +36,7 @@ export function usePopupSearch({
   const [stack, setStack] = useState<LookupFrame[]>([]);
   const [recentLookups, setRecentLookups] = useState<RecentLookupItem[]>([]);
   const [savingFrameId, setSavingFrameId] = useState<number | null>(null);
+  const [lookupSource, setLookupSource] = useState<PopupLookupSource | null>(null);
 
   const fetchLookupIntoFrame = useCallback(async (frameId: number, term: string) => {
     try {
@@ -63,11 +70,12 @@ export function usePopupSearch({
   }, []);
 
   const startFreshLookup = useCallback(
-    (rawTerm: string) => {
+    (rawTerm: string, source?: PopupLookupSource | null) => {
       const normalized = normalizeLookupTerm(rawTerm);
       if (!normalized) return;
 
       onBeforeFreshLookup();
+      setLookupSource(source ?? null);
       setQuery(normalized);
 
       const frame = createLookupFrame({
@@ -88,6 +96,7 @@ export function usePopupSearch({
   const clearSearch = useCallback(() => {
     setQuery('');
     setStack([]);
+    setLookupSource(null);
   }, []);
 
   const drillWord = useCallback(
@@ -161,9 +170,9 @@ export function usePopupSearch({
           lookup: frame.lookupData,
           keepExactForm,
           contextSentence: frame.contextSentence.trim(),
-          sourceSite: 'extension-popup',
-          sourceTitle: 'Popup Search',
-          sourceUrl: '',
+          sourceSite: lookupSource?.sourceSite || 'extension-popup',
+          sourceTitle: lookupSource?.sourceTitle || 'Popup Search',
+          sourceUrl: lookupSource?.sourceUrl || '',
         })) as CaptureMessageResponse | undefined;
 
         setStack((prev) =>
@@ -203,7 +212,7 @@ export function usePopupSearch({
         setSavingFrameId(null);
       }
     },
-    [savingFrameId, onStatusReload],
+    [savingFrameId, lookupSource, onStatusReload],
   );
 
   const clearRecent = useCallback(() => {

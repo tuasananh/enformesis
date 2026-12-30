@@ -80,3 +80,12 @@ export type EnrichMessageResponse =
 
 export type CaptureMessageResponse =
   { ok: true; synced: boolean; cardCount: number; message: string } | { ok: false; error: string };
+
+export type ContentScriptMessage = {
+  type: 'OPEN_CONTEXT_LOOKUP';
+  term: string;
+};
+
+export interface ContentScriptAck {
+  ok: boolean;
+}

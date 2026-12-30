@@ -8,6 +8,7 @@ import type {
 } from '../../lib/messages';
 import { readRecentLookups } from '../../lib/recentLookups';
 import {
+  consumePendingContextLookup,
   DEFAULT_EXT_SETTINGS,
   writeSettings,
   type ExtensionAuthState,
@@ -72,7 +73,7 @@ export function PopupApp() {
     },
     onError: setErrorMsg,
   });
-  const { setRecentLookups, clearSearch, goBack, stack, query } = search;
+  const { setRecentLookups, clearSearch, goBack, stack, query, startFreshLookup } = search;
 
   useEffect(() => {
     let cancelled = false;
@@ -82,7 +83,8 @@ export function PopupApp() {
         : Promise.resolve([]),
       chrome.runtime.sendMessage({ type: 'GET_STATUS' }),
       readRecentLookups().catch(() => []),
-    ]).then(([tabs, res, recent]) => {
+      consumePendingContextLookup().catch(() => null),
+    ]).then(([tabs, res, recent, pendingLookup]) => {
       const typed = res as StatusResponse | undefined;
       if (cancelled) return;
       const activeTabId = typeof tabs[0]?.id === 'number' ? tabs[0].id : null;
@@ -95,6 +97,13 @@ export function PopupApp() {
         setApiOriginDraft(typed.settings.apiOrigin);
         setPendingCaptures(typed.pendingCaptures ?? 0);
       }
+      if (pendingLookup) {
+        startFreshLookup(pendingLookup.term, {
+          sourceSite: pendingLookup.sourceSite,
+          sourceTitle: pendingLookup.sourceTitle,
+          sourceUrl: pendingLookup.sourceUrl,
+        });
+      }
     });
 
     const focusTimer = window.setTimeout(() => {
@@ -105,7 +114,7 @@ export function PopupApp() {
       cancelled = true;
       window.clearTimeout(focusTimer);
     };
-  }, [setRecentLookups]);
+  }, [setRecentLookups, startFreshLookup]);
 
   const handleClearSearch = useCallback(() => {
     clearSearch();

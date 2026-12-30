@@ -18,6 +18,8 @@ import {
 import type {
   AudioMessageResponse,
   CheckFocusModeResponse,
+  ContentScriptAck,
+  ContentScriptMessage,
   EnrichMessageResponse,
   ExtMessage,
   FlushCapturesResponse,
@@ -33,6 +35,7 @@ import {
   readSettings,
   removeLocalFallbackCapturesForUser,
   writeAuth,
+  writePendingContextLookup,
   writeSettings,
 } from '../lib/storage';
 
@@ -47,6 +50,8 @@ const PRIVILEGED_MESSAGE_TYPES = new Set<ExtMessage['type']>([
   'END_FOCUS_MODE',
 ]);
 
+export const CONTEXT_MENU_LOOKUP_ID = 'enformesis-lookup-selection';
+
 function safeSourceSiteFromUrl(rawUrl: string | undefined): string {
   if (!rawUrl) return 'pdf';
   try {
@@ -55,6 +60,61 @@ function safeSourceSiteFromUrl(rawUrl: string | undefined): string {
   } catch {
     return 'pdf';
   }
+}
+
+export async function handleContextMenuLookup(
+  selectionText: string | undefined,
+  tab?: { id?: number; windowId?: number; url?: string; title?: string },
+): Promise<'popover' | 'popup' | 'window' | 'ignored'> {
+  const term = (selectionText ?? '').trim().replace(/\s+/g, ' ');
+  if (!term || term.length > 120) return 'ignored';
+
+  // Prefer the in-page floating lookup popover when the content script is active.
+  if (typeof tab?.id === 'number' && typeof chrome.tabs?.sendMessage === 'function') {
+    try {
+      const msg: ContentScriptMessage = { type: 'OPEN_CONTEXT_LOOKUP', term };
+      const res = (await chrome.tabs.sendMessage(tab.id, msg)) as ContentScriptAck | undefined;
+      if (res?.ok) return 'popover';
+    } catch {
+      // Content script cannot run on PDFs, chrome:// pages, Chrome Web Store, etc.
+    }
+  }
+
+  // Fallback for PDFs & restricted pages: open the Spotlight popup pre-filled with the term.
+  await writePendingContextLookup({
+    term,
+    sourceSite: safeSourceSiteFromUrl(tab?.url),
+    sourceTitle: tab?.title || 'Chrome PDF / Web',
+    sourceUrl: tab?.url || '',
+    createdAt: Date.now(),
+  });
+
+  if (typeof chrome.action?.openPopup === 'function') {
+    try {
+      if (typeof tab?.windowId === 'number') {
+        await chrome.action.openPopup({ windowId: tab.windowId });
+      } else {
+        await chrome.action.openPopup();
+      }
+      return 'popup';
+    } catch {
+      // Older Chromium or unavailable action popup — fall through to standalone popup window.
+    }
+  }
+
+  if (typeof chrome.windows?.create === 'function') {
+    const popupUrl = chrome.runtime?.getURL ? chrome.runtime.getURL('popup.html') : 'popup.html';
+    await chrome.windows.create({
+      url: popupUrl,
+      type: 'popup',
+      width: 404,
+      height: 610,
+      focused: true,
+    });
+    return 'window';
+  }
+
+  return 'ignored';
 }
 
 export interface MessageSenderInfo {
@@ -271,8 +331,8 @@ export default defineBackground(() => {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create({
-        id: 'enformesis-save-selection',
-        title: 'Save "%s" to Enformesis',
+        id: CONTEXT_MENU_LOOKUP_ID,
+        title: 'Look up "%s"',
         contexts: ['selection'],
       });
     });
@@ -310,22 +370,8 @@ export default defineBackground(() => {
   }
 
   chrome.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId !== 'enformesis-save-selection' || !info.selectionText) return;
-    const term = info.selectionText.trim();
-    if (!term || term.length > 120) return;
-
-    void (async () => {
-      const lookupRes = await handleLookup(term);
-      await handleCaptureVocab({
-        type: 'CAPTURE_VOCAB',
-        term,
-        lookup: lookupRes.ok ? lookupRes.data : null,
-        contextSentence: '',
-        sourceSite: safeSourceSiteFromUrl(tab?.url),
-        sourceTitle: tab?.title || 'Chrome PDF / Web',
-        sourceUrl: tab?.url || '',
-      });
-    })();
+    if (info.menuItemId !== CONTEXT_MENU_LOOKUP_ID || !info.selectionText) return;
+    void handleContextMenuLookup(info.selectionText, tab);
   });
 
   chrome.runtime.onMessage.addListener((message: ExtMessage, sender, sendResponse) => {

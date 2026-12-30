@@ -22,6 +22,17 @@ body {
   max-height: 580px;
 }
 
+@media (min-width: 380px) {
+  body {
+    width: 100%;
+  }
+
+  .popup-shell {
+    min-height: 100vh;
+    max-height: 100vh;
+  }
+}
+
 /* 1. Spotlight Search Bar */
 .spotlight-wrap {
   position: relative;
