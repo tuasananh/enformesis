@@ -5,6 +5,7 @@ import { DEFAULT_FSRS_PARAMS, UserPreferencesSchema, uuidv7 } from '@enformesis/
 import {
   ACCESS_COOKIE_NAME,
   getRequiredAuth,
+  isCookieCsrfValid,
   optionalAuth,
   REFRESH_COOKIE_NAME,
   requireAuth,
@@ -280,22 +281,8 @@ authRoutes.post('/refresh', async (c) => {
   }
 
   const cookieToken = getCookie(c, REFRESH_COOKIE_NAME);
-  if (!bodyToken && cookieToken) {
-    const secFetchSite = c.req.header('sec-fetch-site');
-    if (
-      secFetchSite &&
-      secFetchSite !== 'same-origin' &&
-      secFetchSite !== 'same-site' &&
-      secFetchSite !== 'none'
-    ) {
-      return c.json({ error: 'csrf_rejected' }, 403);
-    }
-    const origin = c.req.header('origin')?.replace(/\/+$/, '');
-    const reqOrigin = new URL(c.req.url).origin;
-    const pwaOrigin = (c.env.PWA_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '');
-    if (origin && origin !== reqOrigin && origin !== pwaOrigin) {
-      return c.json({ error: 'csrf_rejected' }, 403);
-    }
+  if (!bodyToken && cookieToken && !isCookieCsrfValid(c)) {
+    return c.json({ error: 'csrf_rejected' }, 403);
   }
   const refreshToken = bodyToken || cookieToken;
   if (!refreshToken) {

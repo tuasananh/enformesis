@@ -348,6 +348,32 @@ describe('API hardening: concurrent FSRS replay, undo due date, CORS, audio, rat
       env,
     );
     expect(locked.status).toBe(429);
+
+    // Cookie-authenticated POST in prod fails closed when both Origin and Sec-Fetch-Site are absent
+    const noCsrfHeaders = await app.request(
+      'https://enformesis.example.com/api/auth/logout',
+      {
+        method: 'POST',
+        headers: { cookie: `enformesis_access=${accessToken}` },
+      },
+      prodEnv,
+    );
+    expect(noCsrfHeaders.status).toBe(401);
+
+    // Same-origin header succeeds
+    const validCsrf = await app.request(
+      'https://enformesis.example.com/api/auth/logout',
+      {
+        method: 'POST',
+        headers: {
+          cookie: `enformesis_access=${accessToken}`,
+          'sec-fetch-site': 'same-origin',
+          origin: 'https://enformesis.example.com',
+        },
+      },
+      prodEnv,
+    );
+    expect(validCsrf.status).toBe(200);
   });
 
   it('handles literal % in /api/audio/:ref without 500, rejects non-audio upstream HTML, and refunds AI quota on Gemini failure', async () => {

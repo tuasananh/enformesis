@@ -182,6 +182,36 @@ describe('Enformesis Edge API (Dual D1, Sync, Auth, Quota, Query Plans)', () => 
       env,
     );
     expect(refAfterRevoke.status).toBe(401);
+
+    // Calling /api/auth/logout immediately invalidates the logged-out session's access JWT (no 15m grace window)
+    const start2 = await app.request(
+      '/api/auth/pair/start',
+      { method: 'POST', headers: { authorization: `Bearer ${accessToken}` } },
+      env,
+    );
+    const { pair_code: code2 } = (await start2.json()) as { pair_code: string };
+    const ex3 = await app.request(
+      '/api/auth/pair/exchange',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pair_code: code2 }),
+      },
+      env,
+    );
+    const session3 = (await ex3.json()) as { access_token: string };
+    const logoutRes = await app.request(
+      '/api/auth/logout',
+      { method: 'POST', headers: { authorization: `Bearer ${session3.access_token}` } },
+      env,
+    );
+    expect(logoutRes.status).toBe(200);
+    const afterLogout = await app.request(
+      '/api/sync/pull?since_seq=0',
+      { headers: { authorization: `Bearer ${session3.access_token}` } },
+      env,
+    );
+    expect(afterLogout.status).toBe(401);
   });
 
   it('handles capture idempotency, monotonic sync_seq pull, flags vs FSRS split, cascade delete, and undo replay', async () => {
