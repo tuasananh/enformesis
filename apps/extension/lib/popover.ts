@@ -16,7 +16,12 @@ import {
   pushLookupFrame,
   type LookupFrame,
 } from './popoverHistory';
-import { createPopoverPositioner, type PopoverCursorPoint } from './popoverPosition';
+import {
+  createPopoverPositioner,
+  mountPopoverHost,
+  unmountPopoverHost,
+  type PopoverCursorPoint,
+} from './popoverPosition';
 import {
   getSelectionTextInShadow,
   renderBreadcrumbBar,
@@ -46,7 +51,7 @@ export function closePopover() {
   activeCleanup = null;
   activeGrabbing = false;
   activeEscapeHandler = null;
-  document.getElementById(HOST_ID)?.remove();
+  unmountPopoverHost(HOST_ID);
 }
 
 export function getPopoverHost(): HTMLElement | null {
@@ -96,21 +101,8 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   });
   let stack: LookupFrame[] = [rootFrame];
 
-  const fullscreenEl =
-    document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : null;
-  const useFixedPosition = fullscreenEl !== null;
-
-  const host = document.createElement('div');
-  host.id = HOST_ID;
-  host.style.position = useFixedPosition ? 'fixed' : 'absolute';
-  host.style.zIndex = '2147483647';
-
   let hasUserInteracted = false;
-
-  const shadow = host.attachShadow({ mode: 'open' });
-  const styleEl = document.createElement('style');
-  styleEl.textContent = POPOVER_CSS;
-  shadow.appendChild(styleEl);
+  const { host, shadow } = mountPopoverHost(HOST_ID, POPOVER_CSS);
 
   const card = document.createElement('div');
   card.className = 'enf-card';
@@ -132,15 +124,8 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     if (e.key !== 'Escape' && isEditableTarget(e.target)) e.stopPropagation();
   });
   shadow.appendChild(card);
-  (fullscreenEl ?? document.body).appendChild(host);
 
-  const positioner = createPopoverPositioner(
-    host,
-    card,
-    payload.rect,
-    payload.cursor,
-    useFixedPosition,
-  );
+  const positioner = createPopoverPositioner(host, card, payload.rect, payload.cursor, true);
 
   const getCurrentFrame = (): LookupFrame => stack[stack.length - 1] ?? rootFrame;
   const canClickNow = () => Date.now() - lastNavigatedAt > NAV_CLICK_COOLDOWN_MS;

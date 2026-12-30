@@ -145,6 +145,66 @@ export interface PopoverPositioner {
   disconnect: () => void;
 }
 
+type PopoverCapableEl = HTMLElement & {
+  showPopover?: () => void;
+  hidePopover?: () => void;
+};
+
+/**
+ * Mounts an isolated Shadow DOM popover host using native HTML Top Layer (`popover="manual"`)
+ * when supported so host-page transforms, overflow:hidden, and stacking contexts cannot clip it.
+ */
+export function mountPopoverHost(
+  hostId: string,
+  cssText: string,
+): { host: HTMLDivElement; shadow: ShadowRoot } {
+  const fullscreenEl =
+    document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : null;
+
+  const host = document.createElement('div');
+  host.id = hostId;
+  host.style.position = 'fixed';
+  host.style.inset = 'auto';
+  host.style.margin = '0';
+  host.style.padding = '0';
+  host.style.border = '0';
+  host.style.background = 'transparent';
+  host.style.overflow = 'visible';
+  host.style.zIndex = '2147483647';
+
+  const canUseTopLayer =
+    fullscreenEl === null && typeof (host as PopoverCapableEl).showPopover === 'function';
+  if (canUseTopLayer) {
+    host.setAttribute('popover', 'manual');
+  }
+
+  const shadow = host.attachShadow({ mode: 'open' });
+  const styleEl = document.createElement('style');
+  styleEl.textContent = cssText;
+  shadow.appendChild(styleEl);
+
+  (fullscreenEl ?? document.body).appendChild(host);
+  if (canUseTopLayer) {
+    try {
+      (host as PopoverCapableEl).showPopover?.();
+    } catch {
+      // Fallback gracefully to fixed z-index positioning if showPopover throws
+    }
+  }
+  return { host, shadow };
+}
+
+export function unmountPopoverHost(hostId: string): void {
+  const host = document.getElementById(hostId) as PopoverCapableEl | null;
+  if (!host) return;
+  try {
+    host.hidePopover?.();
+  } catch {
+    // Ignore if not open in Top Layer
+  }
+  host.remove();
+}
+
 export function createPopoverPositioner(
   host: HTMLElement,
   card: HTMLElement,
