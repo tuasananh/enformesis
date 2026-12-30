@@ -1,16 +1,28 @@
 import {
-  createEmptyCard,
-  fsrs,
-  generatorParameters,
+  dateChrono,
+  defineChrono,
+  defineScheduler,
   Rating,
+  schedulerDesiredRetentionMiddleware,
+  schedulerFuzzingMiddleware,
+  schedulerLearningStepsMiddleware,
+  schedulerMaximumIntervalMiddleware,
+  schedulerMonotonicIntervalMiddleware,
+  schedulerScheduledDaysMiddleware,
+  schedulerStatsMiddleware,
   State,
-  type Card as TsFsrsCard,
-  type FSRSParameters,
   type Grade,
   type Steps,
 } from 'ts-fsrs';
-import { fnv1a32, uuidv7 } from './id.js';
+import { FSRS6Model, migrateFSRS6Parameters } from 'ts-fsrs/models/fsrs-6';
+import { uuidv7 } from './id.js';
 import type { FsrsParams, ReviewLog, StudyCard } from './schemas.js';
+import {
+  computeStudyDay,
+  DEFAULT_DAY_START,
+  DEFAULT_TIMEZONE,
+  studyDayEpochDays,
+} from './studyDay.js';
 
 export const DEFAULT_FSRS_PARAMS: FsrsParams = {
   version: 1,
@@ -24,105 +36,97 @@ export const DEFAULT_FSRS_PARAMS: FsrsParams = {
 
 const MS_PER_DAY = 86_400_000;
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/**
+ * Custom ts-fsrs v6 Chrono that computes integer elapsed days across the user's
+ * local study day boundary (timezone + dayStart) instead of UTC midnight.
+ * Prevents the 3.17x Vietnam UTC+7 morning stability explosion across 07:00 ICT
+ * and clamps backward clock skew to >= 0.
+ */
+function createStudyDayChrono(timezone: string, dayStart: number) {
+  return defineChrono({
+    schema: dateChrono.schema,
+    normalize: dateChrono.normalize,
+    defaultValue: dateChrono.defaultValue,
+    create() {
+      return {
+        now: (): Date => new Date(),
+        compare: (left: Date, right: Date): number => {
+          const lt = left.getTime();
+          const rt = right.getTime();
+          return lt < rt ? -1 : lt > rt ? 1 : 0;
+        },
+        difference: (from: Date, to: Date): number => {
+          const dFrom = studyDayEpochDays(from.getTime(), timezone, dayStart);
+          const dTo = studyDayEpochDays(to.getTime(), timezone, dayStart);
+          return Math.max(0, dTo - dFrom);
+        },
+        add: (from: Date, days: number): Date => new Date(from.getTime() + days * MS_PER_DAY),
+      };
+    },
+  });
 }
 
-function withSeededRandom<T>(seedStr: string, fn: () => T): T {
-  const orig = Math.random;
-  Math.random = mulberry32(fnv1a32(seedStr));
-  try {
-    return fn();
-  } finally {
-    Math.random = orig;
-  }
+function createFsrs6Scheduler(
+  params: FsrsParams = DEFAULT_FSRS_PARAMS,
+  timezone: string = DEFAULT_TIMEZONE,
+  dayStart: number = DEFAULT_DAY_START,
+) {
+  const relearningSteps = params.relearning_steps as Steps;
+  const learningSteps = params.learning_steps as Steps;
+  const weights = migrateFSRS6Parameters(
+    params.w && params.w.length > 0 ? Array.from(params.w) : undefined,
+  );
+
+  const definition = defineScheduler({
+    model: FSRS6Model,
+    chrono: createStudyDayChrono(timezone, dayStart),
+  }).use(
+    schedulerDesiredRetentionMiddleware,
+    schedulerFuzzingMiddleware,
+    schedulerStatsMiddleware,
+    schedulerScheduledDaysMiddleware,
+    schedulerLearningStepsMiddleware,
+    schedulerMaximumIntervalMiddleware,
+    schedulerMonotonicIntervalMiddleware,
+  );
+
+  return definition.create({
+    config: {
+      fractionalDays: false,
+      weights,
+      enableShortTerm: params.enable_short_term,
+      numRelearningSteps: relearningSteps.length,
+      desiredRetention: params.request_retention,
+      learningSteps: Array.from(learningSteps),
+      relearningSteps: Array.from(relearningSteps),
+      enableFuzz: params.enable_fuzz,
+      maximumInterval: params.maximum_interval,
+    },
+  });
 }
 
-export function buildTsFsrsParameters(params: FsrsParams = DEFAULT_FSRS_PARAMS): FSRSParameters {
-  const base: Parameters<typeof generatorParameters>[0] = {
-    request_retention: params.request_retention,
-    maximum_interval: params.maximum_interval,
-    enable_fuzz: params.enable_fuzz,
-    enable_short_term: params.enable_short_term,
-    learning_steps: params.learning_steps as Steps,
-    relearning_steps: params.relearning_steps as Steps,
-  };
-  if (params.w && params.w.length > 0) {
-    base.w = params.w;
-  }
-  return generatorParameters(base);
-}
+type Fsrs6SchedulerInstance = ReturnType<typeof createFsrs6Scheduler>;
 
-export function toTsFsrsCard(card: StudyCard): TsFsrsCard {
-  const empty = createEmptyCard(new Date(card.fsrs_due_at));
+function toV6Card(card: StudyCard) {
+  const state = card.fsrs_state as State;
+  const scheduleStatus: 'new' | 'learning' | 'review' =
+    state === State.New ? 'new' : state === State.Review ? 'review' : 'learning';
   return {
-    ...empty,
-    due: new Date(card.fsrs_due_at),
+    cardId: card.id,
     stability: card.fsrs_stability,
     difficulty: card.fsrs_difficulty,
-    scheduled_days: Math.max(0, card.fsrs_scheduled_days),
-    learning_steps: Math.max(0, card.fsrs_learning_steps),
+    state,
+    scheduleStatus,
+    dueAt: new Date(card.fsrs_due_at),
+    lastReviewAt:
+      state !== State.New && card.fsrs_last_review_at !== null
+        ? new Date(card.fsrs_last_review_at)
+        : null,
     reps: Math.max(0, card.fsrs_reps),
     lapses: Math.max(0, card.fsrs_lapses),
-    state: card.fsrs_state as State,
-    last_review:
-      card.fsrs_state > 0 && card.fsrs_last_review_at !== null
-        ? new Date(card.fsrs_last_review_at)
-        : undefined,
+    scheduledDays: Math.max(0, card.fsrs_scheduled_days),
+    learningStep: Math.max(0, card.fsrs_learning_steps),
   };
-}
-
-export function computeStudyDay(
-  utcMs: number,
-  timezone: string = 'Asia/Ho_Chi_Minh',
-  dayStart: number = 4,
-): { studyDay: string; tzOffsetMin: number } {
-  const safeDate = new Date(utcMs);
-  let tzOffsetMin = 0;
-
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }).formatToParts(safeDate);
-
-    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
-    const year = get('year');
-    const month = get('month');
-    const day = get('day');
-    const hour = get('hour') % 24;
-    const minute = get('minute');
-    const second = get('second');
-
-    const localAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
-    tzOffsetMin = Math.round((localAsUtc - utcMs) / 60_000);
-
-    // Shift backward by dayStart hours so 02:00 AM counts as previous study day
-    const shifted = new Date(localAsUtc - dayStart * 3_600_000);
-    const y = shifted.getUTCFullYear();
-    const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-    const d = String(shifted.getUTCDate()).padStart(2, '0');
-    return { studyDay: `${y}-${m}-${d}`, tzOffsetMin };
-  } catch {
-    const shifted = new Date(utcMs - dayStart * 3_600_000);
-    const y = shifted.getUTCFullYear();
-    const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-    const d = String(shifted.getUTCDate()).padStart(2, '0');
-    return { studyDay: `${y}-${m}-${d}`, tzOffsetMin: 0 };
-  }
 }
 
 export interface ScheduleReviewOptions {
@@ -139,46 +143,54 @@ export interface ScheduleReviewResult {
   reviewLog: ReviewLog;
 }
 
-export function scheduleCardReview(
+function runSingleReview(
+  scheduler: Fsrs6SchedulerInstance,
   card: StudyCard,
   rating: 1 | 2 | 3 | 4,
-  nowMs: number = Date.now(),
-  opts: ScheduleReviewOptions = {},
+  nowMs: number,
+  opts: {
+    durationMs?: number;
+    typedAnswer?: string | null;
+    timezone: string;
+    dayStart: number;
+    reviewLogId?: string;
+    precomputedStudyDay?: { studyDay: string; tzOffsetMin: number };
+  },
 ): ScheduleReviewResult {
-  const params = opts.params ?? DEFAULT_FSRS_PARAMS;
-  const scheduler = fsrs(buildTsFsrsParameters(params));
-  const tsCard = toTsFsrsCard(card);
-  const nowDate = new Date(nowMs);
-  const grade = rating as Grade;
+  const safeNowMs =
+    card.fsrs_state > State.New && card.fsrs_last_review_at !== null
+      ? Math.max(nowMs, card.fsrs_last_review_at)
+      : nowMs;
 
-  // Deterministic fuzz seeded by (card.id, nowMs) so client and server conflict replay converge identically
-  const record = withSeededRandom(`${card.id}:${nowMs}:${rating}`, () =>
-    scheduler.next(tsCard, nowDate, grade),
-  );
+  const record = scheduler.review({
+    card: toV6Card(card),
+    grade: rating as Grade,
+    now: new Date(safeNowMs),
+  });
 
   const next = record.card;
   const reviewLogId = opts.reviewLogId ?? uuidv7(nowMs);
-  const { studyDay, tzOffsetMin } = computeStudyDay(
-    nowMs,
-    opts.timezone ?? 'Asia/Ho_Chi_Minh',
-    opts.dayStart ?? 4,
-  );
+  const { studyDay, tzOffsetMin } =
+    opts.precomputedStudyDay ?? computeStudyDay(nowMs, opts.timezone, opts.dayStart);
 
-  // Derive elapsed days from actual review timestamps (clamped >= 0 in case device clock moved backward)
   const clampedElapsed =
     card.fsrs_state === State.New || card.fsrs_last_review_at === null
       ? 0
-      : Math.max(0, Math.floor((nowMs - card.fsrs_last_review_at) / MS_PER_DAY));
+      : Math.max(
+          0,
+          studyDayEpochDays(safeNowMs, opts.timezone, opts.dayStart) -
+            studyDayEpochDays(card.fsrs_last_review_at, opts.timezone, opts.dayStart),
+        );
   const prevLastElapsed = Math.max(
     0,
     Number.isFinite(card.fsrs_elapsed_days) ? card.fsrs_elapsed_days : 0,
   );
   const clampedScheduled = Math.max(
     0,
-    Number.isFinite(next.scheduled_days) ? next.scheduled_days : 0,
+    Number.isFinite(next.scheduledDays) ? next.scheduledDays : 0,
   );
   const nextLastReviewAt =
-    next.state === State.New ? null : next.last_review ? next.last_review.getTime() : nowMs;
+    next.state === State.New ? null : next.lastReviewAt ? next.lastReviewAt.getTime() : safeNowMs;
 
   const updatedCard: StudyCard = {
     ...card,
@@ -187,10 +199,10 @@ export function scheduleCardReview(
     fsrs_difficulty: next.difficulty,
     fsrs_elapsed_days: clampedElapsed,
     fsrs_scheduled_days: clampedScheduled,
-    fsrs_learning_steps: Math.max(0, next.learning_steps ?? 0),
+    fsrs_learning_steps: Math.max(0, next.learningStep ?? 0),
     fsrs_reps: next.reps,
     fsrs_lapses: next.lapses,
-    fsrs_due_at: next.due.getTime(),
+    fsrs_due_at: next.dueAt.getTime(),
     fsrs_last_review_at: nextLastReviewAt,
     last_review_log_id: reviewLogId,
     client_updated_at: nowMs,
@@ -225,15 +237,43 @@ export function scheduleCardReview(
   return { card: updatedCard, reviewLog };
 }
 
+export function scheduleCardReview(
+  card: StudyCard,
+  rating: 1 | 2 | 3 | 4,
+  nowMs: number = Date.now(),
+  opts: ScheduleReviewOptions = {},
+): ScheduleReviewResult {
+  const params = opts.params ?? DEFAULT_FSRS_PARAMS;
+  const timezone = opts.timezone ?? DEFAULT_TIMEZONE;
+  const dayStart = opts.dayStart ?? DEFAULT_DAY_START;
+  const scheduler = createFsrs6Scheduler(params, timezone, dayStart);
+  return runSingleReview(scheduler, card, rating, nowMs, {
+    durationMs: opts.durationMs,
+    typedAnswer: opts.typedAnswer,
+    timezone,
+    dayStart,
+    reviewLogId: opts.reviewLogId,
+  });
+}
+
 /**
- * Undoes the most recent review on a card using the stored pre-review snapshot,
- * restoring exact ts-fsrs state (including fsrs_last_review_at = null if returning to State.New).
+ * Undoes the most recent review on a card using the stored pre-review snapshot.
+ * Idempotent: calling undo on an already-revoked or non-head log will not double-decrement reps/lapses.
  */
 export function undoCardReview(
   card: StudyCard,
   log: ReviewLog,
   nowMs: number = Date.now(),
 ): { card: StudyCard; revokedLog: ReviewLog } {
+  const alreadyRevoked = log.revoked_at !== 0;
+  const isDifferentHead = card.last_review_log_id !== null && card.last_review_log_id !== log.id;
+  if (alreadyRevoked || isDifferentHead) {
+    return {
+      card,
+      revokedLog: alreadyRevoked ? log : { ...log, revoked_at: nowMs },
+    };
+  }
+
   const isNew = log.prev_state === State.New;
   const restoredCard: StudyCard = {
     ...card,
@@ -256,17 +296,10 @@ export function undoCardReview(
 
   return {
     card: restoredCard,
-    revokedLog: {
-      ...log,
-      revoked_at: nowMs,
-    },
+    revokedLog: { ...log, revoked_at: nowMs },
   };
 }
 
-/**
- * Resets a card back to State.New while strictly preserving the D1 CHECK invariant
- * (fsrs_state = 0 => fsrs_last_review_at = null).
- */
 export function forgetCard(
   card: StudyCard,
   nowMs: number = Date.now(),
@@ -289,16 +322,13 @@ export function forgetCard(
   };
 }
 
-/**
- * Deterministically replays all active (revoked_at === 0) review logs for a card
- * in canonical (reviewed_at ASC, id ASC) order. Used ONLY on concurrent multi-device
- * review conflicts or undo reconciliation.
- */
 export function replayCardReviews(
   card: StudyCard,
   logs: readonly ReviewLog[],
   params: FsrsParams = DEFAULT_FSRS_PARAMS,
   initialDueAt?: number,
+  timezone: string = DEFAULT_TIMEZONE,
+  dayStart: number = DEFAULT_DAY_START,
 ): StudyCard {
   const sortedAll = logs
     .slice()
@@ -324,12 +354,17 @@ export function replayCardReviews(
     last_review_log_id: null,
   };
 
+  if (activeLogs.length === 0) return current;
+
+  const scheduler = createFsrs6Scheduler(params, timezone, dayStart);
   for (const log of activeLogs) {
-    const res = scheduleCardReview(current, log.rating, log.reviewed_at, {
-      params,
+    const res = runSingleReview(scheduler, current, log.rating, log.reviewed_at, {
       reviewLogId: log.id,
       durationMs: log.duration_ms,
       typedAnswer: log.typed_answer,
+      timezone,
+      dayStart,
+      precomputedStudyDay: { studyDay: log.study_day, tzOffsetMin: log.tz_offset_min },
     });
     current = res.card;
   }
@@ -353,16 +388,19 @@ export function previewNextIntervals(
   card: StudyCard,
   nowMs: number = Date.now(),
   params: FsrsParams = DEFAULT_FSRS_PARAMS,
+  timezone: string = DEFAULT_TIMEZONE,
+  dayStart: number = DEFAULT_DAY_START,
 ): Record<1 | 2 | 3 | 4, string> {
-  const scheduler = fsrs(buildTsFsrsParameters(params));
-  const tsCard = toTsFsrsCard(card);
-  const nowDate = new Date(nowMs);
+  const safeNowMs =
+    card.fsrs_state > State.New && card.fsrs_last_review_at !== null
+      ? Math.max(nowMs, card.fsrs_last_review_at)
+      : nowMs;
+  const scheduler = createFsrs6Scheduler(params, timezone, dayStart);
+  const v6Card = toV6Card(card);
   const out = {} as Record<1 | 2 | 3 | 4, string>;
-  for (const rating of [1, 2, 3, 4] as const) {
-    const next = withSeededRandom(`${card.id}:${nowMs}:${rating}`, () =>
-      scheduler.next(tsCard, nowDate, rating as Grade),
-    );
-    out[rating] = formatIntervalLabel(next.card.due.getTime(), nowMs);
+  for (const item of scheduler.preview({ card: v6Card, now: new Date(safeNowMs) })) {
+    const rating = item.grade as 1 | 2 | 3 | 4;
+    out[rating] = formatIntervalLabel(item.card.dueAt.getTime(), safeNowMs);
   }
   return out;
 }

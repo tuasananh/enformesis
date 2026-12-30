@@ -34,14 +34,29 @@ const CollocationsSchema = z
   .default([])
   .refine(maxJsonLen(2048), { message: 'collocations JSON exceeds 2048 chars' });
 
+const StepStringSchema = z
+  .string()
+  .max(16)
+  .regex(/^(?:[1-9]\d*(?:\.\d+)?|0\.\d+)[mh]$/, {
+    message: 'Step must be a positive sub-day duration like 1m, 10m, or 2h',
+  });
+
 export const FsrsParamsSchema = z
   .object({
     version: z.number().int().min(1).default(1),
     request_retention: z.number().min(0.7).max(0.98).default(0.9),
-    maximum_interval: z.number().int().min(30).max(36500).default(36500),
-    w: z.array(z.number().finite()).max(64).optional(),
-    learning_steps: z.array(z.string().max(16)).max(6).default(['1m', '10m']),
-    relearning_steps: z.array(z.string().max(16)).max(6).default(['10m']),
+    maximum_interval: z.number().int().min(7).max(36500).default(36500),
+    w: z
+      .array(z.number().finite())
+      .refine(
+        (arr) => arr.length === 0 || arr.length === 17 || arr.length === 19 || arr.length === 21,
+        {
+          message: 'FSRS weights w must have length 17, 19, or 21',
+        },
+      )
+      .optional(),
+    learning_steps: z.array(StepStringSchema).max(6).default(['1m', '10m']),
+    relearning_steps: z.array(StepStringSchema).max(6).default(['10m']),
     enable_fuzz: z.boolean().default(true),
     enable_short_term: z.boolean().default(true),
   })
@@ -53,7 +68,7 @@ export const UserPreferencesSchema = z
     showVietnamese: z.boolean().default(true),
     defaultAccent: z.enum(['uk', 'us']).default('uk'),
     commuteQuietMode: z.boolean().default(false),
-    dailyNewCardLimit: z.number().int().min(0).max(500).default(40),
+    dailyNewCardLimit: z.number().int().min(0).max(500).default(24),
     theme: z.enum(['system', 'light', 'dark']).default('system'),
   })
   .refine(maxJsonLen(2048), { message: 'preferences JSON exceeds 2048 chars' });

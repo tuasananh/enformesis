@@ -80,6 +80,91 @@ for (const [uk, us] of UK_TO_US_PAIRS) {
   UK_US_MAP.set(us, uk);
 }
 
+const INFLECTED_UK_US_SUFFIXES: ReadonlyArray<readonly [string, string]> = [
+  ['isations', 'izations'],
+  ['isation', 'ization'],
+  ['isings', 'izings'],
+  ['ising', 'izing'],
+  ['ised', 'ized'],
+  ['ises', 'izes'],
+  ['ise', 'ize'],
+  ['ysing', 'yzing'],
+  ['ysed', 'yzed'],
+  ['yses', 'yzes'],
+  ['yse', 'yze'],
+  ['ouring', 'oring'],
+  ['oured', 'ored'],
+  ['ours', 'ors'],
+  ['our', 'or'],
+  ['lling', 'ling'],
+  ['lled', 'led'],
+  ['tres', 'ters'],
+  ['tre', 'ter'],
+  ['bres', 'bers'],
+  ['bre', 'ber'],
+];
+
+const SUFFIX_EXCEPTIONS = new Set([
+  'advise',
+  'arise',
+  'comprise',
+  'compromise',
+  'cruise',
+  'despise',
+  'devise',
+  'disguise',
+  'enterprise',
+  'exercise',
+  'franchise',
+  'improvise',
+  'incise',
+  'merchandise',
+  'premise',
+  'promise',
+  'revise',
+  'supervise',
+  'surprise',
+  'televise',
+  'wise',
+  'four',
+  'hour',
+  'pour',
+  'sour',
+  'tour',
+  'your',
+]);
+
+function toggleMorphologicalUkUs(token: string): string {
+  const direct = UK_US_MAP.get(token);
+  if (direct) return direct;
+  if (token.length < 5 || SUFFIX_EXCEPTIONS.has(token)) return token;
+
+  // Check stem inflections against explicit UK_US_MAP roots (e.g., behaviours -> behaviors, colours -> colors)
+  for (const suffix of ['s', 'es', 'ed', 'ing', 'er', 'ers', 'al', 'ally']) {
+    if (token.endsWith(suffix) && token.length - suffix.length >= 4) {
+      const stem = token.slice(0, -suffix.length);
+      const altStem = UK_US_MAP.get(stem);
+      if (altStem) return `${altStem}${suffix}`;
+      if (suffix === 'ed' || suffix === 'ing' || suffix === 'er' || suffix === 'ers') {
+        const altWithE = UK_US_MAP.get(`${stem}e`);
+        if (altWithE && altWithE.endsWith('e')) {
+          return `${altWithE.slice(0, -1)}${suffix}`;
+        }
+      }
+    }
+  }
+
+  for (const [ukSuffix, usSuffix] of INFLECTED_UK_US_SUFFIXES) {
+    if (token.endsWith(ukSuffix) && token.length > ukSuffix.length + 2) {
+      return `${token.slice(0, -ukSuffix.length)}${usSuffix}`;
+    }
+    if (token.endsWith(usSuffix) && token.length > usSuffix.length + 2) {
+      return `${token.slice(0, -usSuffix.length)}${ukSuffix}`;
+    }
+  }
+  return token;
+}
+
 export function normalizeSpelling(input: string): string {
   return input
     .trim()
@@ -92,7 +177,7 @@ export function normalizeSpelling(input: string): string {
 function toAlternateUkUs(normalized: string): string {
   return normalized
     .split(' ')
-    .map((tok) => UK_US_MAP.get(tok) ?? tok)
+    .map((tok) => toggleMorphologicalUkUs(tok))
     .join(' ');
 }
 
@@ -212,8 +297,9 @@ export function gradeSpelling(
   }
 
   const { distance, diffs } = computeCharDiff(normTyped, normTarget);
+  const maxCloseDistance = normTarget.length >= 8 ? 2 : normTarget.length >= 5 ? 1 : 0;
   return {
-    status: distance <= 2 && normTarget.length >= 4 ? 'close' : 'wrong',
+    status: distance > 0 && distance <= maxCloseDistance ? 'close' : 'wrong',
     passed: false,
     distance,
     matchedTarget: target,

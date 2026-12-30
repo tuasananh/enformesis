@@ -1,5 +1,6 @@
 import {
   replayCardReviews,
+  undoCardReview,
   type FsrsParams,
   type ReviewLog,
   type StudyCard,
@@ -255,17 +256,26 @@ export async function applyReviewLog(
     return null;
   }
 
-  // Deterministically replay all active logs for this card using @enformesis/shared ts-fsrs
-  const logsRes = await db
-    .prepare(
-      `SELECT * FROM review_logs WHERE user_id = ? AND card_id = ? ORDER BY reviewed_at ASC, id ASC`,
-    )
-    .bind(userId, cardId)
-    .all<Record<string, unknown>>();
+  // Fast path for clean tip undo (no concurrent branch): restore directly from log.prev_*
+  // so client snapshot undo and server state match bit-for-bit even if request_retention changed.
+  let nextCard: StudyCard;
+  if (isUndo && !isConcurrentBranch && priorHead === log.id) {
+    const cleanLogForUndo: ReviewLog = { ...log, revoked_at: 0 };
+    const restored = undoCardReview(existingCard, cleanLogForUndo, log.revoked_at);
+    nextCard = restored.card;
+  } else {
+    // Deterministically replay all active logs for this card using @enformesis/shared ts-fsrs
+    const logsRes = await db
+      .prepare(
+        `SELECT * FROM review_logs WHERE user_id = ? AND card_id = ? ORDER BY reviewed_at ASC, id ASC`,
+      )
+      .bind(userId, cardId)
+      .all<Record<string, unknown>>();
 
-  const allLogs = (logsRes.results ?? []).map(rowToReviewLog);
-  const replayed = replayCardReviews(existingCard, allLogs, fsrsParams);
-  prePushCardHeads?.set(cardId, replayed.last_review_log_id);
+    const allLogs = (logsRes.results ?? []).map(rowToReviewLog);
+    nextCard = replayCardReviews(existingCard, allLogs, fsrsParams);
+  }
+  prePushCardHeads?.set(cardId, nextCard.last_review_log_id);
 
   await db
     .prepare(
@@ -276,22 +286,22 @@ export async function applyReviewLog(
        WHERE user_id = ? AND id = ?`,
     )
     .bind(
-      replayed.fsrs_state,
-      replayed.fsrs_stability,
-      replayed.fsrs_difficulty,
-      replayed.fsrs_elapsed_days,
-      replayed.fsrs_scheduled_days,
-      replayed.fsrs_learning_steps,
-      replayed.fsrs_reps,
-      replayed.fsrs_lapses,
-      replayed.fsrs_due_at,
-      replayed.fsrs_state === 0 ? null : replayed.fsrs_last_review_at,
-      replayed.last_review_log_id,
+      nextCard.fsrs_state,
+      nextCard.fsrs_stability,
+      nextCard.fsrs_difficulty,
+      nextCard.fsrs_elapsed_days,
+      nextCard.fsrs_scheduled_days,
+      nextCard.fsrs_learning_steps,
+      nextCard.fsrs_reps,
+      nextCard.fsrs_lapses,
+      nextCard.fsrs_due_at,
+      nextCard.fsrs_state === 0 ? null : nextCard.fsrs_last_review_at,
+      nextCard.last_review_log_id,
       seq,
       userId,
       cardId,
     )
     .run();
 
-  return { ...replayed, sync_seq: seq };
+  return { ...nextCard, sync_seq: seq };
 }

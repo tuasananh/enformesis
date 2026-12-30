@@ -9,6 +9,8 @@ import {
   extractSurroundingSentence,
   filterDueQueue,
   forgetCard,
+  formatIntervalLabel,
+  FsrsParamsSchema,
   generateCardsForVocab,
   gradeSpelling,
   isWeakContextSentence,
@@ -151,11 +153,90 @@ describe('FSRS v5+ scheduling, undo, forget, and deterministic conflict replay',
     expect(tzOffsetMin).toBe(420);
   });
 
-  it('filters dictation cards in Quiet mode', () => {
+  it('staggers initial sibling due dates (+0d/+1d/+2d), buries same-day siblings, enforces dailyNewCardLimit, and filters dictation in Quiet mode', () => {
     const allCards = generateCardsForVocab(entry, now);
-    const quietDue = filterDueQueue(allCards, now + 1000, { commuteQuietMode: true });
+    expect(allCards[0]?.fsrs_due_at).toBe(now);
+    expect(allCards[1]?.fsrs_due_at).toBe(now + 86_400_000);
+    expect(allCards[2]?.fsrs_due_at).toBe(now + 2 * 86_400_000);
+
+    // Three days later all 3 are due: burySiblings=true serves only 1 card per entry
+    const threeDaysLater = now + 3 * 86_400_000;
+    const buried = filterDueQueue(allCards, threeDaysLater);
+    expect(buried.length).toBe(1);
+    expect(buried[0]?.card_type).toBe('classic');
+
+    // With burySiblings=false and Quiet mode, dictation is filtered out leaving classic + cloze
+    const quietDue = filterDueQueue(allCards, threeDaysLater, {
+      commuteQuietMode: true,
+      burySiblings: false,
+    });
     expect(quietDue.some((c) => c.card_type === 'dictation')).toBe(false);
     expect(quietDue.length).toBe(2);
+
+    // Intraday learning card finishes its own steps today while its sibling remains buried
+    const classic = allCards[0];
+    const cloze = allCards[1];
+    if (!classic || !cloze) throw new Error('Expected classic and cloze cards');
+    const learningClassic = scheduleCardReview(classic, 3, threeDaysLater).card;
+    const reviewedMap = new Map([[entry.id, new Set([learningClassic.id])]]);
+    const intradayDue = filterDueQueue(
+      [learningClassic, cloze],
+      learningClassic.fsrs_due_at + 1000,
+      {
+        reviewedCardIdsByEntry: reviewedMap,
+      },
+    );
+    expect(intradayDue.map((c) => c.id)).toEqual([learningClassic.id]);
+
+    // dailyNewCardLimit caps New cards cleanly
+    const capped = filterDueQueue(allCards, threeDaysLater, {
+      burySiblings: false,
+      dailyNewCardLimit: 2,
+      newCardsIntroducedToday: 1,
+    });
+    expect(capped.length).toBe(1);
+  });
+
+  it('prevents Vietnam UTC+7 morning stability explosion across 07:00 ICT and clamps backward clock skew', () => {
+    const [classic] = generateCardsForVocab(entry, now);
+    if (!classic) throw new Error('Expected classic card');
+
+    // 06:30 ICT (23:30 UTC) -> 07:10 ICT (00:10 UTC): same Vietnam study day (elapsed_days must be 0!)
+    const t0630Ict = Date.UTC(2026, 11, 25, 23, 30, 0);
+    const t0710Ict = Date.UTC(2026, 11, 26, 0, 10, 0);
+    const r1 = scheduleCardReview(classic, 3, t0630Ict, {
+      timezone: 'Asia/Ho_Chi_Minh',
+      dayStart: 4,
+    });
+    const r2 = scheduleCardReview(r1.card, 3, t0710Ict, {
+      timezone: 'Asia/Ho_Chi_Minh',
+      dayStart: 4,
+    });
+    expect(r2.card.fsrs_elapsed_days).toBe(0);
+    // Short-term stability stays near ~2.3d (not inflated 3.17x to ~7.3d!)
+    expect(r2.card.fsrs_stability).toBeLessThan(4.0);
+
+    // Backward clock skew (nowMs < fsrs_last_review_at by 2 days) never throws in schedule or preview
+    const lastRev = r2.card.fsrs_last_review_at ?? t0710Ict;
+    const skewedPast = lastRev - 2 * 86_400_000;
+    expect(() => scheduleCardReview(r2.card, 3, skewedPast)).not.toThrow();
+    expect(() => previewNextIntervals(r2.card, skewedPast)).not.toThrow();
+
+    // Preview matches commit interval deterministically across small timestamp jitter (same cardId+reps)
+    const previewAt = r2.card.fsrs_due_at;
+    const previews = previewNextIntervals(r2.card, previewAt);
+    const committed = scheduleCardReview(r2.card, 3, previewAt + 12_000);
+    expect(formatIntervalLabel(committed.card.fsrs_due_at, previewAt + 12_000)).toBe(previews[3]);
+
+    // Idempotent undo: double-undoing does not double-decrement reps
+    const u1 = undoCardReview(committed.card, committed.reviewLog, previewAt + 15_000);
+    const u2 = undoCardReview(u1.card, u1.revokedLog, previewAt + 16_000);
+    expect(u2.card.fsrs_reps).toBe(u1.card.fsrs_reps);
+
+    // FsrsParamsSchema rejects invalid weights length (34) and bogus learning steps, allows max_interval 7
+    expect(FsrsParamsSchema.safeParse({ w: Array(34).fill(1) }).success).toBe(false);
+    expect(FsrsParamsSchema.safeParse({ learning_steps: ['bogus'] }).success).toBe(false);
+    expect(FsrsParamsSchema.safeParse({ maximum_interval: 7 }).success).toBe(true);
   });
 });
 
@@ -178,6 +259,20 @@ describe('Cloze masking, spelling grader, and sentence boundary extraction', () 
       status: 'uk_us_match',
       passed: true,
     });
+    expect(gradeSpelling('analyzed', 'analysed')).toMatchObject({
+      status: 'uk_us_match',
+      passed: true,
+    });
+    expect(gradeSpelling('behaviors', 'behaviours')).toMatchObject({
+      status: 'uk_us_match',
+      passed: true,
+    });
+    expect(gradeSpelling('summarizing', 'summarising')).toMatchObject({
+      status: 'uk_us_match',
+      passed: true,
+    });
+    // 4-letter word with 2 typos (50% wrong) must be 'wrong', never 'close'
+    expect(gradeSpelling('mxxe', 'make').status).toBe('wrong');
     expect(gradeSpelling('May 15', '15 May', ['May 15'])).toMatchObject({
       status: 'accepted_variant',
       passed: true,

@@ -158,13 +158,28 @@ function makeBaseCard(
   };
 }
 
+const MS_PER_DAY = 86_400_000;
+
+export interface GenerateCardsOptions {
+  /**
+   * Layer 1 sibling burying: staggers initial due dates (classic +0d, cloze +1d, dictation +2d)
+   * so all 3 cards for a single word never appear back-to-back on Day 1. Defaults to true.
+   */
+  staggerSiblings?: boolean;
+}
+
 /**
  * Auto-generates up to 3 review cards from a single saved VocabEntry:
- * 1. Classic Recognition (always)
- * 2. Context Cloze (when context_sentence contains a maskable surface form)
- * 3. Listening Dictation & Spelling (always for terms <= 60 chars)
+ * 1. Classic Recognition (always — Day 0)
+ * 2. Context Cloze (when context_sentence contains a maskable surface form — Day +1)
+ * 3. Listening Dictation & Spelling (always for terms <= 60 chars — Day +2)
  */
-export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.now()): StudyCard[] {
+export function generateCardsForVocab(
+  entry: VocabEntry,
+  nowMs: number = Date.now(),
+  options: GenerateCardsOptions = {},
+): StudyCard[] {
+  const stagger = options.staggerSiblings ?? true;
   const base = makeBaseCard(entry.user_id, nowMs);
   const cards: StudyCard[] = [
     {
@@ -172,6 +187,7 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
       id: uuidv7(nowMs),
       entry_id: entry.id,
       card_type: 'classic',
+      fsrs_due_at: nowMs,
     },
   ];
 
@@ -184,6 +200,7 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
       id: uuidv7(nowMs),
       entry_id: entry.id,
       card_type: 'cloze',
+      fsrs_due_at: stagger ? nowMs + MS_PER_DAY : nowMs,
     });
   }
 
@@ -193,6 +210,7 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
       id: uuidv7(nowMs),
       entry_id: entry.id,
       card_type: 'dictation',
+      fsrs_due_at: stagger ? nowMs + 2 * MS_PER_DAY : nowMs,
     });
   }
 
@@ -202,6 +220,32 @@ export function generateCardsForVocab(entry: VocabEntry, nowMs: number = Date.no
 export interface DueQueueFilterOptions {
   commuteQuietMode?: boolean;
   cardTypes?: readonly StudyCard['card_type'][];
+  /** Entries whose sibling cards were already reviewed on the current study day. */
+  buriedEntryIds?: ReadonlySet<string>;
+  /**
+   * Map of entry_id -> set of card IDs already reviewed today. Lets an intraday
+   * Learning/Relearning card finish its steps today while still burying its siblings!
+   */
+  reviewedCardIdsByEntry?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** When true (default), serves at most ONE card per entry_id per queue pass. */
+  burySiblings?: boolean;
+  /** Maximum New (fsrs_state === 0) cards allowed per study day. */
+  dailyNewCardLimit?: number;
+  /** Number of New cards already introduced on the current study day. */
+  newCardsIntroducedToday?: number;
+}
+
+const CARD_TYPE_PRIORITY: Record<StudyCard['card_type'], number> = {
+  classic: 0,
+  cloze: 1,
+  dictation: 2,
+};
+
+function queueStateBucket(state: number): number {
+  // 0: intraday Learning/Relearning (1, 3) -> 1: Reviews (2) -> 2: New (0)
+  if (state === 1 || state === 3) return 0;
+  if (state === 2) return 1;
+  return 2;
 }
 
 export function filterDueQueue(
@@ -210,13 +254,56 @@ export function filterDueQueue(
   options: DueQueueFilterOptions = {},
 ): StudyCard[] {
   const allowedTypes = options.cardTypes ? new Set(options.cardTypes) : null;
-  return cards
+  const burySiblings = options.burySiblings ?? true;
+
+  const eligible = cards
     .filter((c) => {
       if (c.deleted_at !== 0 || c.suspended !== 0) return false;
       if (c.fsrs_due_at > nowMs) return false;
       if (options.commuteQuietMode && c.card_type === 'dictation') return false;
       if (allowedTypes && !allowedTypes.has(c.card_type)) return false;
+
+      if (burySiblings) {
+        const reviewedSet = options.reviewedCardIdsByEntry?.get(c.entry_id);
+        if (reviewedSet && reviewedSet.size > 0) {
+          const isOwnIntraday = (c.fsrs_state === 1 || c.fsrs_state === 3) && reviewedSet.has(c.id);
+          if (!isOwnIntraday) return false;
+        } else if (options.buriedEntryIds?.has(c.entry_id)) {
+          if (c.fsrs_state !== 1 && c.fsrs_state !== 3) return false;
+        }
+      }
+
       return true;
     })
-    .sort((a, b) => a.fsrs_due_at - b.fsrs_due_at);
+    .sort((a, b) => {
+      const bucketDiff = queueStateBucket(a.fsrs_state) - queueStateBucket(b.fsrs_state);
+      if (bucketDiff !== 0) return bucketDiff;
+      if (a.fsrs_due_at !== b.fsrs_due_at) return a.fsrs_due_at - b.fsrs_due_at;
+      return CARD_TYPE_PRIORITY[a.card_type] - CARD_TYPE_PRIORITY[b.card_type];
+    });
+
+  const remainingNewAllowance =
+    typeof options.dailyNewCardLimit === 'number'
+      ? Math.max(0, options.dailyNewCardLimit - Math.max(0, options.newCardsIntroducedToday ?? 0))
+      : Number.POSITIVE_INFINITY;
+
+  const seenEntries = new Set<string>();
+  const result: StudyCard[] = [];
+  let newCount = 0;
+
+  for (const card of eligible) {
+    if (burySiblings && seenEntries.has(card.entry_id)) {
+      continue;
+    }
+    if (card.fsrs_state === 0) {
+      if (newCount >= remainingNewAllowance) continue;
+      newCount++;
+    }
+    if (burySiblings) {
+      seenEntries.add(card.entry_id);
+    }
+    result.push(card);
+  }
+
+  return result;
 }
