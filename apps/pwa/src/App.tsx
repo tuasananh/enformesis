@@ -12,8 +12,20 @@ import { refreshSessionCookie } from './lib/apiClient';
 import { getActiveUserId, useUiStore, type AuthUser } from './store/uiStore';
 import { bindSyncLifecycle, runGuestToAccountMigration } from './sync/syncEngine';
 
+const IDB_RELOAD_GUARD_KEY = 'enformesis_idb_reload_ts_v1';
+
+function isWebKitIdbConnectionError(reason: unknown): boolean {
+  const name = reason instanceof Error ? reason.name : '';
+  const msg = reason instanceof Error ? reason.message : typeof reason === 'string' ? reason : '';
+  return (
+    name === 'DatabaseClosedError' ||
+    msg.includes('Connection to Indexed Database server lost') ||
+    msg.includes('IndexedDB connection')
+  );
+}
+
 export function App() {
-  const { user, setUser, setAuthChecked, hydratePreferences, theme } = useUiStore();
+  const { user, setUser, setAuthChecked, hydratePreferences, theme, showToast } = useUiStore();
   const activeUserId = getActiveUserId(user);
 
   // Apply light/dark theme class to <html>
@@ -23,6 +35,35 @@ export function App() {
     const isDark = theme === 'dark' || (theme === 'system' && prefersDark);
     root.classList.toggle('dark', isDark);
   }, [theme]);
+
+  // Recover gracefully from iOS 17/18 WebKit background-wake IndexedDB daemon disconnects
+  useEffect(() => {
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (!isWebKitIdbConnectionError(event.reason)) return;
+      try {
+        const lastReload = Number(window.sessionStorage.getItem(IDB_RELOAD_GUARD_KEY) || '0') || 0;
+        if (Date.now() - lastReload > 30_000) {
+          window.sessionStorage.setItem(IDB_RELOAD_GUARD_KEY, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    };
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    return () => window.removeEventListener('unhandledrejection', onUnhandledRejection);
+  }, []);
+
+  // Surface OAuth callback redirect errors cleanly (prevents stranding iOS standalone PWAs on JSON)
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const authError = url.searchParams.get('auth_error');
+    if (authError) {
+      showToast('Sign-in did not complete. Please try again.');
+      url.searchParams.delete('auth_error');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [showToast]);
 
   // Hydrate Zustand UI preferences from Dexie sync_meta for the active user
   useEffect(() => {
@@ -39,12 +80,17 @@ export function App() {
     };
   }, [activeUserId, hydratePreferences]);
 
-  // Bootstrap session (with silent 15m -> 90d refresh recovery) + bind sync lifecycle
+  // Bootstrap session (with silent 15m -> 90d refresh recovery) + bind sync lifecycle.
+  // Preserves cached AuthUser offline or on transient 5xx so users never drop into empty Guest Mode!
   useEffect(() => {
     bindSyncLifecycle(() => getActiveUserId(useUiStore.getState().user));
 
     let cancelled = false;
     void (async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (!cancelled) setAuthChecked(true);
+        return;
+      }
       try {
         const fetchMe = async () => {
           const res = await fetch('/api/auth/me', { credentials: 'include' });
@@ -60,12 +106,17 @@ export function App() {
           }
         }
 
-        if (!cancelled && data?.authenticated && data.user) {
-          setUser(data.user);
-          void runGuestToAccountMigration(data.user.id).catch(() => {});
+        if (!cancelled && data) {
+          if (data.authenticated && data.user) {
+            setUser(data.user);
+            void runGuestToAccountMigration(data.user.id).catch(() => {});
+          } else if (data.authenticated === false) {
+            // Explicit online unauthenticated confirmation after refresh failed
+            setUser(null);
+          }
         }
       } catch {
-        // Offline boot: seamlessly remain in local cache / Guest Mode
+        // Offline boot or transient network error: keep cached AuthUser & local IndexedDB deck
       } finally {
         if (!cancelled) setAuthChecked(true);
       }

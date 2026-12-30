@@ -3,196 +3,17 @@ import {
   SyncPushResponseSchema,
   uuidv7,
   type MigrateGuestResponse,
-  type SyncMutation,
-  type SyncPullResponse,
 } from '@enformesis/shared';
 import { db, getOrCreateSyncMeta, migrateGuestLocalRecords, type EnformesisDB } from '../db/dexie';
 import { fetchWithRefresh } from '../lib/apiClient';
-import { useUiStore } from '../store/uiStore';
+import { applyIdRemapLocally, applyPullChanges, selectByteBoundedBatch } from './syncHelpers';
 
 const MAX_PUSH_MUTATIONS = 100;
-const MAX_PUSH_BYTES = 200_000; // Leave headroom under server MAX_PUSH_BYTES (262_144)
+const MAX_PUSH_BYTES = 200_000;
 const MAX_PULL_PAGES = 500;
+const MIGRATE_CHUNK_SIZE = 80;
 
 let inFlightSync: Promise<void> | null = null;
-
-function remapPayloadRefs(
-  payload: SyncMutation['payload'],
-  idRemap: Record<string, string>,
-): SyncMutation['payload'] {
-  const rec = payload as unknown as Record<string, unknown>;
-  let changed = false;
-  const next: Record<string, unknown> = { ...rec };
-
-  const remapField = (key: string) => {
-    const val = next[key];
-    if (typeof val === 'string' && idRemap[val] && idRemap[val] !== val) {
-      next[key] = idRemap[val];
-      changed = true;
-    }
-  };
-
-  remapField('id');
-  remapField('entry_id');
-  remapField('card_id');
-
-  return changed ? (next as unknown as SyncMutation['payload']) : payload;
-}
-
-async function applyIdRemapLocally(
-  database: EnformesisDB,
-  idRemap: Record<string, string>,
-): Promise<void> {
-  const entries = Object.entries(idRemap).filter(([oldId, newId]) => oldId !== newId);
-  if (entries.length === 0) return;
-
-  await database.transaction(
-    'rw',
-    [database.vocab_entries, database.cards, database.review_logs, database.sync_queue],
-    async () => {
-      for (const [oldId, newId] of entries) {
-        await database.vocab_entries.delete(oldId);
-        await database.cards.delete(oldId);
-
-        // Rewrite child cards referencing a remapped vocab_entry
-        const vocabCards = await database.cards.where('entry_id').equals(oldId).toArray();
-        for (const c of vocabCards) {
-          await database.cards.put({ ...c, entry_id: newId });
-        }
-
-        const logs = await database.review_logs.where('card_id').equals(oldId).toArray();
-        for (const l of logs) {
-          await database.review_logs.put({ ...l, card_id: newId });
-        }
-      }
-
-      // Rewrite pending sync_queue rows so subsequent push batches never hit stale FK IDs
-      const pending = await database.sync_queue.where('status').equals('pending').toArray();
-      for (const item of pending) {
-        if (item.seq === undefined) continue;
-        const nextEntityId = idRemap[item.entity_id] ?? item.entity_id;
-        const nextPayload = remapPayloadRefs(item.payload, idRemap);
-        if (nextEntityId !== item.entity_id || nextPayload !== item.payload) {
-          await database.sync_queue.update(item.seq, {
-            entity_id: nextEntityId,
-            payload: nextPayload,
-          });
-        }
-      }
-    },
-  );
-}
-
-async function applyPullChanges(
-  database: EnformesisDB,
-  userId: string,
-  pull: SyncPullResponse,
-  commitHeadSeq: boolean,
-): Promise<void> {
-  let hydratedPrefs: SyncPullResponse['settings'] | null = null;
-
-  await database.transaction(
-    'rw',
-    [
-      database.vocab_entries,
-      database.cards,
-      database.review_logs,
-      database.sync_queue,
-      database.sync_meta,
-    ],
-    async () => {
-      // Protect concurrent local unsynced edits from being overwritten by a pull snapshot
-      const pending = await database.sync_queue
-        .where('status')
-        .equals('pending')
-        .filter((item) => item.user_id === userId)
-        .toArray();
-      const pendingByType = new Map<SyncMutation['entity_type'], Set<string>>();
-      for (const p of pending) {
-        const set = pendingByType.get(p.entity_type) ?? new Set<string>();
-        set.add(p.entity_id);
-        pendingByType.set(p.entity_type, set);
-      }
-
-      const skip = <T extends { id: string }>(type: SyncMutation['entity_type'], rows: T[]) => {
-        const blocked = pendingByType.get(type);
-        if (!blocked || blocked.size === 0) return rows;
-        return rows.filter((r) => !blocked.has(r.id));
-      };
-
-      const vocab = skip('vocab_entry', pull.changes.vocab_entries);
-      const cards = skip('card', pull.changes.cards);
-      const logs = skip('review_log', pull.changes.review_logs);
-
-      if (vocab.length) await database.vocab_entries.bulkPut(vocab);
-      if (cards.length) await database.cards.bulkPut(cards);
-      if (logs.length) await database.review_logs.bulkPut(logs);
-
-      const meta = await getOrCreateSyncMeta(userId, database);
-      const hasPendingSettings = pendingByType.get('settings')?.has(userId) ?? false;
-      const shouldApplySettings =
-        !hasPendingSettings &&
-        pull.settings !== null &&
-        pull.settings.settings_updated_at >= meta.settingsUpdatedAt;
-
-      if (shouldApplySettings && pull.settings) {
-        hydratedPrefs = pull.settings;
-      }
-
-      await database.sync_meta.put({
-        ...meta,
-        ...(commitHeadSeq
-          ? {
-              lastSyncSeq: pull.headSeq,
-              lastSyncedAt: pull.serverTime,
-            }
-          : {}),
-        ...(shouldApplySettings && pull.settings
-          ? {
-              timezone: pull.settings.timezone,
-              dayStart: pull.settings.day_start,
-              fsrsParams: pull.settings.fsrs_params,
-              preferences: { ...meta.preferences, ...pull.settings.preferences },
-              settingsUpdatedAt: pull.settings.settings_updated_at,
-            }
-          : {}),
-      });
-    },
-  );
-
-  if (hydratedPrefs) {
-    const prefs = (hydratedPrefs as NonNullable<SyncPullResponse['settings']>).preferences;
-    useUiStore.getState().hydratePreferences({
-      showVietnamese: prefs.showVietnamese,
-      defaultAccent: prefs.defaultAccent,
-      commuteQuietMode: prefs.commuteQuietMode,
-      theme: prefs.theme,
-    });
-  }
-}
-
-function selectByteBoundedBatch<
-  T extends { mutation_id: string; entity_type: string; payload: unknown },
->(candidates: T[], maxBytes: number): T[] {
-  const encoder = new TextEncoder();
-  const batch: T[] = [];
-  let bytes = 64; // JSON envelope overhead
-  for (const item of candidates) {
-    const itemBytes = encoder.encode(
-      JSON.stringify({
-        mutation_id: item.mutation_id,
-        entity_type: item.entity_type,
-        payload: item.payload,
-      }),
-    ).byteLength;
-    if (batch.length > 0 && bytes + itemBytes > maxBytes) {
-      break;
-    }
-    batch.push(item);
-    bytes += itemBytes + 1;
-  }
-  return batch;
-}
 
 async function runSyncInternal(userId: string, database: EnformesisDB): Promise<void> {
   if (userId === 'guest') return;
@@ -225,7 +46,6 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
     });
 
     if (!pushRes.ok) {
-      // On 413 with multi-item batch, halve chunk budget and retry instead of dead-lettering
       if (pushRes.status === 413 && batch.length > 1) {
         pushLimitBytes = Math.max(16_384, Math.floor(pushLimitBytes / 2));
         continue;
@@ -262,8 +82,6 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
       ackedSet.has(b.mutation_id) && b.seq !== undefined ? [b.seq] : [],
     );
 
-    // Delete ONLY rows whose current mutation_id still matches the ACKed mutation_id
-    // (preserves newer in-flight coalesced edits made while POST /api/sync/push was pending!)
     if (ackedSeqs.length > 0) {
       await database.sync_queue
         .where('seq')
@@ -274,12 +92,29 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
 
     await applyIdRemapLocally(database, pushData.idRemap);
 
-    // Apply server conflict winners locally
-    await database.transaction('rw', [database.vocab_entries, database.cards], async () => {
-      if (pushData.conflicts.vocab_entries.length)
-        await database.vocab_entries.bulkPut(pushData.conflicts.vocab_entries);
-      if (pushData.conflicts.cards.length) await database.cards.bulkPut(pushData.conflicts.cards);
-    });
+    // Protect newer in-flight local edits from being clobbered by server conflict winners
+    await database.transaction(
+      'rw',
+      [database.vocab_entries, database.cards, database.sync_queue],
+      async () => {
+        const pending = await database.sync_queue
+          .where('status')
+          .equals('pending')
+          .filter((item) => item.user_id === userId)
+          .toArray();
+        const pendingVocab = new Set(
+          pending.filter((p) => p.entity_type === 'vocab_entry').map((p) => p.entity_id),
+        );
+        const pendingCards = new Set(
+          pending.filter((p) => p.entity_type === 'card').map((p) => p.entity_id),
+        );
+
+        const safeVocab = pushData.conflicts.vocab_entries.filter((v) => !pendingVocab.has(v.id));
+        const safeCards = pushData.conflicts.cards.filter((c) => !pendingCards.has(c.id));
+        if (safeVocab.length) await database.vocab_entries.bulkPut(safeVocab);
+        if (safeCards.length) await database.cards.bulkPut(safeCards);
+      },
+    );
   }
 
   // 2. Pull incremental deltas via monotonic sync_seq + opaque keyset cursor
@@ -341,12 +176,6 @@ export async function syncNow(userId: string, database: EnformesisDB = db): Prom
   return runWithSyncLock(userId, () => runSyncInternal(userId, database));
 }
 
-/**
- * Seamlessly migrates local Guest Mode records into a newly signed-in Google account,
- * applies semantic idRemap, and triggers a full pull from seq 0.
- * All migrated records are also transactionally queued in sync_queue so a transient
- * /api/sync/migrate-guest failure never strands local data unsynced.
- */
 export async function runGuestToAccountMigration(
   realUserId: string,
   database: EnformesisDB = db,
@@ -356,35 +185,66 @@ export async function runGuestToAccountMigration(
     const total = payload.vocab_entries.length + payload.cards.length + payload.review_logs.length;
 
     if (total > 0) {
-      const migratedEntityIds = new Set<string>([
-        ...payload.vocab_entries.map((v) => v.id),
-        ...payload.cards.map((c) => c.id),
-        ...payload.review_logs.map((l) => l.id),
-      ]);
-
-      try {
+      const sendChunk = async (chunkPayload: {
+        vocab_entries: typeof payload.vocab_entries;
+        cards: typeof payload.cards;
+        review_logs: typeof payload.review_logs;
+      }) => {
+        const chunkEntityIds = new Set<string>([
+          ...chunkPayload.vocab_entries.map((v) => v.id),
+          ...chunkPayload.cards.map((c) => c.id),
+          ...chunkPayload.review_logs.map((l) => l.id),
+        ]);
         const res = await fetchWithRefresh('/api/sync/migrate-guest', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             migrationId: uuidv7(),
-            ...payload,
+            ...chunkPayload,
           }),
         });
-        if (res.ok) {
-          const data = (await res.json()) as MigrateGuestResponse;
-          // Migration succeeded: remove migrated items from sync_queue (keep settings/newer edits)
-          await database.sync_queue
-            .where('status')
-            .equals('pending')
-            .filter(
-              (item) =>
-                item.user_id === realUserId &&
-                item.entity_type !== 'settings' &&
-                migratedEntityIds.has(item.entity_id),
-            )
-            .delete();
-          await applyIdRemapLocally(database, data.idRemap);
+        if (!res.ok) return false;
+        const data = (await res.json()) as MigrateGuestResponse;
+        await database.sync_queue
+          .where('status')
+          .equals('pending')
+          .filter(
+            (item) =>
+              item.user_id === realUserId &&
+              item.entity_type !== 'settings' &&
+              chunkEntityIds.has(item.entity_id),
+          )
+          .delete();
+        await applyIdRemapLocally(database, data.idRemap);
+        return true;
+      };
+
+      try {
+        let ok = true;
+        if (total <= MIGRATE_CHUNK_SIZE) {
+          ok = await sendChunk(payload);
+        } else {
+          for (let i = 0; ok && i < payload.vocab_entries.length; i += MIGRATE_CHUNK_SIZE) {
+            ok = await sendChunk({
+              vocab_entries: payload.vocab_entries.slice(i, i + MIGRATE_CHUNK_SIZE),
+              cards: [],
+              review_logs: [],
+            });
+          }
+          for (let i = 0; ok && i < payload.cards.length; i += MIGRATE_CHUNK_SIZE) {
+            ok = await sendChunk({
+              vocab_entries: [],
+              cards: payload.cards.slice(i, i + MIGRATE_CHUNK_SIZE),
+              review_logs: [],
+            });
+          }
+          for (let i = 0; ok && i < payload.review_logs.length; i += MIGRATE_CHUNK_SIZE) {
+            ok = await sendChunk({
+              vocab_entries: [],
+              cards: [],
+              review_logs: payload.review_logs.slice(i, i + MIGRATE_CHUNK_SIZE),
+            });
+          }
         }
       } catch {
         // Offline or transient error: migrated records remain safely queued in sync_queue
@@ -402,6 +262,7 @@ export function scheduleDebouncedSync(userId: string) {
   if (userId === 'guest') return;
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
+    debounceTimer = null;
     void syncNow(userId).catch(() => {});
   }, 1500);
 }
@@ -410,7 +271,6 @@ export function bindSyncLifecycle(getUserId: () => string) {
   if (lifecycleBound || typeof window === 'undefined') return;
   lifecycleBound = true;
 
-  // Request persistent storage on iOS Safari to protect offline IndexedDB data
   void navigator.storage?.persist?.().catch(() => {});
 
   const trigger = () => {
@@ -418,9 +278,22 @@ export function bindSyncLifecycle(getUserId: () => string) {
     if (uid !== 'guest') void syncNow(uid).catch(() => {});
   };
 
+  const flushImmediately = () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    trigger();
+  };
+
   window.addEventListener('online', trigger);
   window.addEventListener('pageshow', trigger);
+  window.addEventListener('pagehide', flushImmediately);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') trigger();
+    if (document.visibilityState === 'hidden') {
+      flushImmediately();
+    } else if (document.visibilityState === 'visible') {
+      trigger();
+    }
   });
 }

@@ -17,6 +17,7 @@ import {
 } from '@enformesis/shared';
 import {
   db,
+  loadDueReviewQueue,
   readSyncMeta,
   recordReviewOffline,
   saveUserSettingsOffline,
@@ -97,30 +98,18 @@ export function ReviewPage() {
       [userId],
     ) ?? 0;
 
-  // Bounded Dexie compound index query (deleted_at = 0, suspended = 0, ordered by fsrs_due_at ASC).
-  // Observing up to MAX_SAFE_INTEGER ensures newly created cards at future timestamps trigger liveQuery immediately.
-  const dueState = useLiveQuery(async (): Promise<{
-    totalDue: number;
-    items: HydratedReviewCard[];
-  }> => {
-    const now = Date.now();
-    const filtered = await db.cards
-      .where('[user_id+deleted_at+suspended+fsrs_due_at]')
-      .between([userId, 0, 0, 0], [userId, 0, 0, Number.MAX_SAFE_INTEGER], true, true)
-      .filter((c) => c.fsrs_due_at <= now && (!commuteQuietMode || c.card_type !== 'dictation'))
-      .toArray();
+  const syncMeta = useLiveQuery(() => readSyncMeta(userId), [userId]);
 
-    // Hydrate only active + 5-card lookahead to keep mobile memory light
-    const slice = filtered.slice(0, 6);
-    const hydrated: HydratedReviewCard[] = [];
-    for (const card of slice) {
-      const vocab = await db.vocab_entries.get(card.entry_id);
-      if (vocab) {
-        hydrated.push({ card, vocab });
-      }
-    }
-    return { totalDue: filtered.length, items: hydrated };
-  }, [userId, commuteQuietMode, nowMs]);
+  const dueState = useLiveQuery(
+    (): Promise<{ totalDue: number; items: HydratedReviewCard[] }> =>
+      loadDueReviewQueue(userId, {
+        commuteQuietMode,
+        timezone: syncMeta?.timezone,
+        dayStart: syncMeta?.dayStart,
+        dailyNewCardLimit: syncMeta?.preferences.dailyNewCardLimit,
+      }),
+    [userId, commuteQuietMode, nowMs, syncMeta],
+  );
 
   const activeItem = dueState?.items[0];
   const activeCardId = activeItem?.card.id ?? null;
@@ -131,14 +120,14 @@ export function ReviewPage() {
   const isCheckingClozeDraft =
     activeItem?.card.card_type === 'cloze' && typedDraft.trim().length > 0;
 
-  const syncMeta = useLiveQuery(() => readSyncMeta(userId), [userId]);
-
   const intervalPreviews = useMemo(() => {
     if (!activeItem) return null;
     return previewNextIntervals(
       activeItem.card,
       nowMs,
       syncMeta?.fsrsParams ?? DEFAULT_FSRS_PARAMS,
+      syncMeta?.timezone ?? 'Asia/Ho_Chi_Minh',
+      syncMeta?.dayStart ?? 4,
     );
   }, [activeItem, nowMs, syncMeta]);
 

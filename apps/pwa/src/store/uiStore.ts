@@ -16,6 +16,47 @@ interface PersistedUiPrefs {
 }
 
 const PREFS_KEY = 'enformesis_ui_prefs_v1';
+const CACHED_USER_KEY = 'enformesis_cached_user_v1';
+
+function loadCachedUser(): AuthUser | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CACHED_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthUser>;
+    if (
+      typeof parsed.id === 'string' &&
+      parsed.id.length > 0 &&
+      parsed.id !== 'guest' &&
+      typeof parsed.email === 'string' &&
+      typeof parsed.display_name === 'string'
+    ) {
+      return {
+        id: parsed.id,
+        email: parsed.email,
+        display_name: parsed.display_name,
+        avatar_url: typeof parsed.avatar_url === 'string' ? parsed.avatar_url : null,
+        plan_tier: parsed.plan_tier === 'sprint_v2' ? 'sprint_v2' : 'free',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedUser(user: AuthUser | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (user) {
+      window.localStorage.setItem(CACHED_USER_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(CACHED_USER_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors in private browsing
+  }
+}
 
 const DEFAULT_PREFS: PersistedUiPrefs = {
   commuteQuietMode: false,
@@ -74,11 +115,14 @@ const initialPrefs = loadPrefs();
 
 export const useUiStore = create<UiState>((set) => ({
   ...initialPrefs,
-  user: null,
+  user: loadCachedUser(),
   authChecked: false,
   syncStatus: 'idle',
   toastMessage: null,
-  setUser: (user) => set({ user }),
+  setUser: (user) => {
+    saveCachedUser(user);
+    set({ user });
+  },
   setAuthChecked: (authChecked) => set({ authChecked }),
   hydratePreferences: (prefs) =>
     set((s) => {

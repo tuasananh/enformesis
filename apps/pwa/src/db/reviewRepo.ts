@@ -1,4 +1,6 @@
 import {
+  computeStudyDay,
+  filterDueQueue,
   scheduleCardReview,
   undoCardReview,
   type FsrsParams,
@@ -197,10 +199,15 @@ export async function migrateGuestLocalRecords(
         await enqueueMutation(database, realUserId, 'review_log', l.id, l, now);
       }
 
+      const hasGuestRecords = rVocab.length > 0 || rCards.length > 0 || rLogs.length > 0;
       const guestMeta = await database.sync_meta.get('guest');
-      const meta = await getOrCreateSyncMeta(realUserId, database);
+      const existingRealMeta = await database.sync_meta.get(realUserId);
+      const meta = existingRealMeta ?? (await getOrCreateSyncMeta(realUserId, database));
       const shouldCarryGuestSettings =
         guestMeta !== undefined && guestMeta.settingsUpdatedAt > meta.settingsUpdatedAt;
+      // Preserve existing real user's lastSyncSeq when 0 guest rows exist so every page reload
+      // keeps incremental sync + the 1-read upToDate fast path intact!
+      const nextSyncSeq = !existingRealMeta || hasGuestRecords ? 0 : meta.lastSyncSeq;
       const nextMeta = shouldCarryGuestSettings
         ? {
             ...meta,
@@ -209,11 +216,13 @@ export async function migrateGuestLocalRecords(
             fsrsParams: guestMeta.fsrsParams,
             preferences: guestMeta.preferences,
             settingsUpdatedAt: guestMeta.settingsUpdatedAt,
-            lastSyncSeq: 0,
+            lastSyncSeq: nextSyncSeq,
           }
-        : { ...meta, lastSyncSeq: 0 };
+        : { ...meta, lastSyncSeq: nextSyncSeq };
 
-      await database.sync_meta.put(nextMeta);
+      if (!existingRealMeta || hasGuestRecords || shouldCarryGuestSettings) {
+        await database.sync_meta.put(nextMeta);
+      }
       if (shouldCarryGuestSettings) {
         await enqueueMutation(
           database,
@@ -269,6 +278,66 @@ export async function purgeUserLocalData(
       await database.sync_meta.delete(userId);
     },
   );
+}
+
+export async function loadDueReviewQueue(
+  userId: string,
+  opts: {
+    now?: number;
+    commuteQuietMode?: boolean;
+    timezone?: string;
+    dayStart?: number;
+    dailyNewCardLimit?: number;
+    lookahead?: number;
+  } = {},
+  database: EnformesisDB = db,
+): Promise<{ totalDue: number; items: Array<{ card: StudyCard; vocab: VocabEntry }> }> {
+  const now = opts.now ?? Date.now();
+  const timezone = opts.timezone ?? 'Asia/Ho_Chi_Minh';
+  const dayStart = opts.dayStart ?? 4;
+  const dailyNewCardLimit = opts.dailyNewCardLimit ?? 24;
+  const todayStudyDay = computeStudyDay(now, timezone, dayStart).studyDay;
+
+  const [activeCards, recentLogs] = await Promise.all([
+    database.cards
+      .where('[user_id+deleted_at+suspended+fsrs_due_at]')
+      .between([userId, 0, 0, 0], [userId, 0, 0, Number.MAX_SAFE_INTEGER], true, true)
+      .toArray(),
+    database.review_logs
+      .where('[user_id+reviewed_at]')
+      .between([userId, now - 48 * 3_600_000], [userId, Number.MAX_SAFE_INTEGER], true, true)
+      .filter((l) => l.revoked_at === 0 && l.study_day === todayStudyDay)
+      .toArray(),
+  ]);
+
+  const cardById = new Map(activeCards.map((c) => [c.id, c]));
+  const reviewedCardIdsByEntry = new Map<string, Set<string>>();
+  const newCardsIntroducedSet = new Set<string>();
+  for (const log of recentLogs) {
+    if (log.prev_state === 0) newCardsIntroducedSet.add(log.card_id);
+    const card = cardById.get(log.card_id);
+    if (card) {
+      const set = reviewedCardIdsByEntry.get(card.entry_id) ?? new Set<string>();
+      set.add(card.id);
+      reviewedCardIdsByEntry.set(card.entry_id, set);
+    }
+  }
+
+  const filtered = filterDueQueue(activeCards, now, {
+    commuteQuietMode: opts.commuteQuietMode,
+    reviewedCardIdsByEntry,
+    burySiblings: true,
+    dailyNewCardLimit,
+    newCardsIntroducedToday: newCardsIntroducedSet.size,
+  });
+
+  const slice = filtered.slice(0, opts.lookahead ?? 6);
+  const items: Array<{ card: StudyCard; vocab: VocabEntry }> = [];
+  for (const card of slice) {
+    const vocab = await database.vocab_entries.get(card.entry_id);
+    if (vocab) items.push({ card, vocab });
+  }
+  return { totalDue: filtered.length, items };
 }
 
 export async function seedStarterDeck(userId: string, database: EnformesisDB = db): Promise<void> {

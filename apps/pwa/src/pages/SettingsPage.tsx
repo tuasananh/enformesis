@@ -16,6 +16,7 @@ export function SettingsPage() {
   const meta = useLiveQuery(() => readSyncMeta(userId), [userId]);
   const [draftRetention, setDraftRetention] = useState<number | null>(null);
   const retention = draftRetention ?? meta?.fsrsParams.request_retention ?? 0.9;
+  const dailyNewCardLimit = meta?.preferences.dailyNewCardLimit ?? 24;
   const [byokKey, setByokKey] = useState('');
 
   useEffect(() => {
@@ -42,6 +43,12 @@ export function SettingsPage() {
   const handleThemeChange = async (nextTheme: 'system' | 'light' | 'dark') => {
     setTheme(nextTheme);
     await saveUserSettingsOffline(userId, { preferences: { theme: nextTheme } });
+    scheduleDebouncedSync(userId);
+  };
+
+  const handleDailyNewLimitChange = async (limit: number) => {
+    await saveUserSettingsOffline(userId, { preferences: { dailyNewCardLimit: limit } });
+    showToast(`Daily new cards set to ${limit >= 500 ? 'Unlimited' : limit}.`);
     scheduleDebouncedSync(userId);
   };
 
@@ -162,9 +169,9 @@ export function SettingsPage() {
           <input
             type="range"
             min={0.8}
-            max={0.96}
+            max={0.95}
             step={0.01}
-            value={retention}
+            value={Math.min(0.95, retention)}
             onChange={(e) => setDraftRetention(Number(e.target.value))}
             onPointerUp={(e) => void commitFsrsRetention(Number(e.currentTarget.value))}
             onKeyUp={(e) => void commitFsrsRetention(Number(e.currentTarget.value))}
@@ -179,9 +186,28 @@ export function SettingsPage() {
             Higher targets review cards more often so you remember more. 90% is a great balance for
             daily study.
           </p>
+          {retention > 0.92 && (
+            <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+              Heads up: targets above 92% significantly increase daily review workload (up to 2.5×
+              more reviews at 95%).
+            </p>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-2">
+        <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Daily New Cards</label>
+            <select
+              value={dailyNewCardLimit}
+              onChange={(e) => void handleDailyNewLimitChange(Number(e.target.value))}
+              className="w-full rounded-xl border border-stone-200 bg-paper px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+            >
+              <option value={15}>Light (15 / day)</option>
+              <option value={24}>Standard (24 / day)</option>
+              <option value={40}>Intensive (40 / day)</option>
+              <option value={500}>Unlimited</option>
+            </select>
+          </div>
           <div>
             <label className="mb-1 block text-xs font-medium">Default Audio Accent</label>
             <select

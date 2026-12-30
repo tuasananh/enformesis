@@ -36,7 +36,7 @@ export interface ViPreviewScore {
  * monosemous entries (e.g., "catholic", "simpliciter") that happen to list
  * the query as a standalone secondary clause.
  */
-export function scoreVietnameseCandidate(
+function scoreVietnameseCandidate(
   senses: EnViSense[],
   rawQuery: string,
   foldedQuery: string,

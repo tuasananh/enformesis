@@ -59,7 +59,8 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//, /^\/privacy(\/|$)/],
         runtimeCaching: [
           {
-            urlPattern: /^\/api\/audio\//,
+            // Workbox RegExpRoute tests against full url.href, so match origin + /api/audio/
+            urlPattern: /^https?:\/\/[^/]+\/api\/audio\//,
             handler: 'CacheFirst',
             options: {
               cacheName: 'enformesis-audio-v1',

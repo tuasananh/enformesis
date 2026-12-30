@@ -15,21 +15,25 @@ describe('PWA audio-term consistency guard and repo audio-ref sync', () => {
     vi.unstubAllGlobals();
   });
 
-  it('ignores stale mismatched audioRef at playback time so existing inflected cards speak their exact term', async () => {
+  it('ignores stale mismatched audioRef at playback time and loads via fetch+Blob even when offline', async () => {
     const requestedUrls: string[] = [];
 
     class MockAudio {
-      src: string;
+      src = '';
       playbackRate = 1;
-      constructor(url: string) {
-        this.src = url;
-        requestedUrls.push(url);
-      }
       play = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
       pause = vi.fn<() => void>();
     }
 
     vi.stubGlobal('Audio', MockAudio);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requestedUrls.push(url);
+      return new Response(new Uint8Array([73, 68, 51, 1, 2, 3]), {
+        status: 200,
+        headers: { 'content-type': 'audio/mpeg' },
+      });
+    });
 
     // Existing card: term = "enemies" but stale audioRef = "dict:v1:en-gb:enemy"
     const okMismatch = await playPronunciation({

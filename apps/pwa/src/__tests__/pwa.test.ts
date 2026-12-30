@@ -46,14 +46,31 @@ describe('Offline-first Dexie IndexedDB & FSRS flows', () => {
     expect(entry.deleted_at).toBe(0);
     expect(cards.length).toBe(3);
 
-    const due = await testDb.cards
+    const dueNow = await testDb.cards
       .where('[user_id+deleted_at+suspended+fsrs_due_at]')
       .between(['guest', 0, 0, 0], ['guest', 0, 0, now + 1000])
       .toArray();
+    const allActive = await testDb.cards
+      .where('[user_id+deleted_at+suspended+fsrs_due_at]')
+      .between(['guest', 0, 0, 0], ['guest', 0, 0, now + 3 * 86_400_000])
+      .toArray();
 
-    expect(due.length).toBe(3);
+    // Sibling staggering: classic is due immediately, cloze +1d, dictation +2d
+    expect(dueNow.length).toBe(1);
+    expect(dueNow[0]?.card_type).toBe('classic');
+    expect(allActive.length).toBe(3);
     // Guest mode must keep sync_queue completely empty
     expect(await testDb.sync_queue.count()).toBe(0);
+  });
+
+  it('preserves real user lastSyncSeq when migrateGuestLocalRecords runs with 0 guest rows', async () => {
+    const uid = 'existing-signed-in-user';
+    const meta = await readSyncMeta(uid, testDb);
+    await testDb.sync_meta.put({ ...meta, lastSyncSeq: 42 });
+
+    const migrated = await migrateGuestLocalRecords(uid, testDb);
+    expect(migrated.vocab_entries.length).toBe(0);
+    expect((await readSyncMeta(uid, testDb)).lastSyncSeq).toBe(42);
   });
 
   it('coalesces mutable sync_queue updates while preserving append-only review_logs', async () => {
