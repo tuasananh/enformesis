@@ -260,16 +260,26 @@ export function SettingsPage() {
           </button>
         </div>
 
-        <div className="flex items-center justify-between border-t border-stone-100 pt-3 text-xs text-stone-muted dark:border-slate-800 dark:text-slate-400">
-          <span>How Enformesis handles your data &amp; Chrome Extension permissions</span>
-          <a
-            href="/privacy"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-oxford hover:underline dark:text-indigo-300"
-          >
-            Privacy Policy →
-          </a>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3 text-xs text-stone-muted dark:border-slate-800 dark:text-slate-400">
+          <span>Privacy, Chrome Extension permissions &amp; open-data credits</span>
+          <div className="flex items-center gap-3">
+            <a
+              href="/privacy#attributions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-oxford hover:underline dark:text-indigo-300"
+            >
+              Data Attributions
+            </a>
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-oxford hover:underline dark:text-indigo-300"
+            >
+              Privacy Policy →
+            </a>
+          </div>
         </div>
       </section>
     </div>
