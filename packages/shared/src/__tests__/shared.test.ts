@@ -46,15 +46,25 @@ describe('UUIDv7 and normalization helpers', () => {
 });
 
 describe('Cloze masking, spelling grader, and sentence boundary extraction', () => {
-  it('masks inflected surface forms accurately', () => {
+  it('masks inflected surface forms accurately and redacts duplicate occurrences in afterMasked', () => {
     const sentence = 'Urban planners mitigated flood risks by restoring wetlands.';
     const surface = extractClozeSurfaceForm(sentence, 'mitigate');
     expect(surface).toBe('mitigated');
-    const rendered = renderClozeSentence(sentence, surface);
+    const rendered = renderClozeSentence(sentence, surface, 'mitigate');
     expect(rendered).toEqual({
       before: 'Urban planners ',
       blank: 'mitigated',
       after: ' flood risks by restoring wetlands.',
+      afterMasked: ' flood risks by restoring wetlands.',
+    });
+
+    const dupSentence = 'Wetlands mitigate floods and also mitigated coastal erosion.';
+    const dupRendered = renderClozeSentence(dupSentence, 'mitigate', 'mitigate', 'mitigate');
+    expect(dupRendered).toEqual({
+      before: 'Wetlands ',
+      blank: 'mitigate',
+      after: ' floods and also mitigated coastal erosion.',
+      afterMasked: ' floods and also ___ coastal erosion.',
     });
   });
 
@@ -192,11 +202,13 @@ describe('Cloze masking, spelling grader, and sentence boundary extraction', () 
     );
   });
 
-  it('detects weak heading-like contexts and skips blank-only Cloze card generation', () => {
+  it('detects weak heading-like and filler-word contexts and skips blank-only Cloze card generation', () => {
     expect(isWeakContextSentence('', 'Implementation')).toBe(true);
     expect(isWeakContextSentence('Implementation', 'Implementation')).toBe(true);
     expect(isWeakContextSentence('1. Implementation', 'Implementation')).toBe(true);
     expect(isWeakContextSentence('The Implementation', 'Implementation')).toBe(true);
+    expect(isWeakContextSentence('The word mitigate', 'mitigate')).toBe(true);
+    expect(isWeakContextSentence('Chapter 2: The Implementation', 'Implementation')).toBe(true);
     expect(isWeakContextSentence('Wetlands mitigate flooding.', 'mitigate')).toBe(false);
     expect(
       isWeakContextSentence(

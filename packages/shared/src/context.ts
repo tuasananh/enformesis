@@ -341,11 +341,60 @@ export function extractSurroundingSentence(
 }
 
 const CONTEXT_WORD_RE = /[\p{L}\p{N}]+/gu;
+const WEAK_CONTEXT_STOPWORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'this',
+  'that',
+  'these',
+  'those',
+  'my',
+  'your',
+  'his',
+  'her',
+  'its',
+  'our',
+  'their',
+  'word',
+  'term',
+  'phrase',
+  'vocab',
+  'vocabulary',
+  'example',
+  'definition',
+  'meaning',
+  'part',
+  'section',
+  'chapter',
+  'unit',
+  'lesson',
+  'item',
+  'note',
+  'topic',
+  'of',
+  'in',
+  'on',
+  'to',
+  'for',
+  'with',
+  'by',
+  'at',
+  'from',
+  'as',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'and',
+  'or',
+]);
 
 /**
- * Returns true when a captured context sentence is empty or barely more than the term itself
- * (e.g., a bare heading like "Implementation" or "1. Implementation"), meaning it provides
- * too little surrounding clue for Cloze cards or contextual AI disambiguation.
+ * Returns true when a captured context sentence is empty, bare heading-like
+ * ("Implementation", "1. Implementation", "The word mitigate"), or lacks at least
+ * 2 meaningful non-stopword context clues outside the target term itself.
  */
 export function isWeakContextSentence(
   contextSentence: string,
@@ -358,5 +407,27 @@ export function isWeakContextSentence(
   const termWords = term.trim().match(CONTEXT_WORD_RE) ?? [];
   const lemmaWords = lemma?.trim().match(CONTEXT_WORD_RE) ?? [];
   const baseWordCount = Math.max(1, termWords.length, lemmaWords.length);
-  return contextWords.length < 3 || contextWords.length - baseWordCount < 2;
+  if (contextWords.length < 3 || contextWords.length - baseWordCount < 2) {
+    return true;
+  }
+
+  const targetTokens = new Set<string>([
+    ...termWords.map((w) => w.toLowerCase()),
+    ...lemmaWords.map((w) => w.toLowerCase()),
+  ]);
+  const meaningfulContextWords = contextWords.filter((w) => {
+    const lower = w.toLowerCase();
+    if (/^\d+$/.test(lower)) return false;
+    if (WEAK_CONTEXT_STOPWORDS.has(lower)) return false;
+    if (targetTokens.has(lower)) return false;
+    // Also exclude simple inflections of the target word (e.g. "mitigated" for "mitigate")
+    for (const t of targetTokens) {
+      if (t.length >= 3 && lower.startsWith(t) && lower.length - t.length <= 4) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  return meaningfulContextWords.length < 2;
 }

@@ -108,16 +108,19 @@ export interface ClozeRenderParts {
   before: string;
   blank: string;
   after: string;
+  /** `after` with any duplicate occurrences of the target word/inflections redacted as `___` to prevent answer leakage. */
+  afterMasked: string;
 }
 
 export function renderClozeSentence(
   contextSentence: string,
   surfaceForm: string | null | undefined,
   fallbackTerm?: string,
+  fallbackLemma?: string | null,
 ): ClozeRenderParts | null {
   const target =
     surfaceForm?.trim() ||
-    (fallbackTerm ? extractClozeSurfaceForm(contextSentence, fallbackTerm) : null);
+    (fallbackTerm ? extractClozeSurfaceForm(contextSentence, fallbackTerm, fallbackLemma) : null);
   if (!target) return null;
 
   const regex = new RegExp(`(?<![A-Za-z0-9])${escapeRegex(target)}(?![A-Za-z0-9])`, 'i');
@@ -126,10 +129,25 @@ export function renderClozeSentence(
 
   const start = match.index;
   const end = start + match[0].length;
+  const after = contextSentence.slice(end);
+
+  // Redact any secondary occurrences of the target or its inflections in `after`
+  const maskForms = new Set<string>([
+    ...buildInflectionCandidates(target),
+    ...(fallbackTerm ? buildInflectionCandidates(fallbackTerm) : []),
+    ...(fallbackLemma ? buildInflectionCandidates(fallbackLemma) : []),
+  ]);
+  const sortedForms = Array.from(maskForms).sort((a, b) => b.length - a.length);
+  const altPattern = sortedForms.map(escapeRegex).join('|');
+  const afterMasked = altPattern
+    ? after.replace(new RegExp(`(?<![A-Za-z0-9])(?:${altPattern})(?![A-Za-z0-9])`, 'gi'), '___')
+    : after;
+
   return {
     before: contextSentence.slice(0, start),
     blank: match[0],
-    after: contextSentence.slice(end),
+    after,
+    afterMasked,
   };
 }
 
