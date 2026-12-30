@@ -236,7 +236,51 @@ describe('ReviewCardRenderer Fill in the Blank (cloze) OTP slots', () => {
     });
 
     expect(container.textContent).toContain('mitigated');
-    expect(container.textContent).toContain('Spelling Error (1 char off)');
+    expect(container.textContent).toContain('Almost! (1 char off)');
+  });
+
+  it('ignores redundant leading 1st-letter typing and redacts duplicate occurrences before reveal', () => {
+    const item: HydratedReviewCard = {
+      card: makeCard('cloze'),
+      vocab: makeVocab({
+        term: 'mitigate',
+        lemma: 'mitigate',
+        context_sentence: 'Wetlands mitigate floods and also mitigated coastal damage.',
+        cloze_surface_form: 'mitigate',
+      }),
+    };
+
+    act(() => {
+      root.render(<TestHarness item={item} />);
+    });
+
+    // Duplicate inflection in the rest of the sentence must be redacted before reveal
+    expect(container.textContent).not.toContain('mitigated');
+    expect(container.textContent).toContain('___');
+
+    const input = requireElement(
+      container.querySelector<HTMLInputElement>('input[aria-label="Fill in the blank"]'),
+      'cloze input',
+    );
+    // Typing the already-prefilled 'm' when empty should be ignored cleanly (not duplicated into slot 0)
+    act(() => {
+      setInputValue(input, 'm');
+    });
+    expect(container.querySelectorAll('[data-filled="true"]')).toHaveLength(0);
+
+    // Typing the remaining letters fills the slots normally
+    act(() => {
+      setInputValue(input, 'itigate');
+    });
+    expect(container.querySelectorAll('[data-filled="true"]')).toHaveLength(7);
+
+    const form = requireElement(input.closest('form'), 'cloze form');
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    // Full original sentence (including second occurrence) is shown once revealed
+    expect(container.textContent).toContain('mitigated');
+    expect(container.textContent).toContain('Exact Match ✓');
   });
 
   it('accepts shorter UK/US spelling variants inside cloze OTP slots', () => {

@@ -51,9 +51,14 @@ export function ReviewCardRenderer({
   const clozeParts = useMemo(
     () =>
       card.card_type === 'cloze'
-        ? renderClozeSentence(vocab.context_sentence, vocab.cloze_surface_form, vocab.term)
+        ? renderClozeSentence(
+            vocab.context_sentence,
+            vocab.cloze_surface_form,
+            vocab.term,
+            vocab.lemma,
+          )
         : null,
-    [card.card_type, vocab.context_sentence, vocab.cloze_surface_form, vocab.term],
+    [card.card_type, vocab.context_sentence, vocab.cloze_surface_form, vocab.term, vocab.lemma],
   );
 
   const clozeGrade = useMemo(() => {
@@ -123,7 +128,7 @@ export function ReviewCardRenderer({
                     onSpaceReveal={() => onReveal('')}
                   />
                 )}
-                {clozeParts.after}
+                {revealed ? clozeParts.after : clozeParts.afterMasked}
               </>
             ) : (
               vocab.context_sentence

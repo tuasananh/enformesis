@@ -123,6 +123,18 @@ export function ClozeOtpInput({
   const activeSlotIndex = Math.min(filledChars.length, Math.max(0, model.slotCount - 1));
 
   const handleChange = (rawValue: string) => {
+    // When empty, if the user naturally types the already-prefilled first letter (e.g. 'r' for 'Roadmap')
+    // and slot 0 expects a different letter, silently swallow it instead of duplicating 'R r _ _ _ _ _'.
+    const firstSlotExpected = model.tokens.find((t) => t.kind === 'input')?.expected ?? '';
+    if (
+      slotChars.length === 0 &&
+      rawValue.length === 1 &&
+      model.firstChar &&
+      rawValue.toLowerCase() === model.firstChar.toLowerCase() &&
+      firstSlotExpected.toLowerCase() !== model.firstChar.toLowerCase()
+    ) {
+      return;
+    }
     const nextSlotChars = sanitizeClozeOtpInput(rawValue, model);
     setRawSlotChars(nextSlotChars);
     onTypedAnswerChange(composeClozeAnswer(nextSlotChars, model));

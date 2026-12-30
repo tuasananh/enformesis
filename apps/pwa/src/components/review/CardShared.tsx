@@ -15,22 +15,25 @@ export function SpellingGradeBanner({
   grade: SpellingGradeResult;
   exactLabel?: string;
 }) {
+  const isClose = !grade.passed && grade.status === 'close';
   const statusLabel = grade.passed
     ? grade.status === 'uk_us_match'
       ? 'Accepted (UK/US Variant ✓)'
       : grade.status === 'accepted_variant'
         ? 'Accepted Variant ✓'
         : exactLabel
-    : `Spelling Error (${grade.distance} char${grade.distance === 1 ? '' : 's'} off)`;
+    : isClose
+      ? `Almost! (${grade.distance} char${grade.distance === 1 ? '' : 's'} off)`
+      : `Spelling Error (${grade.distance} char${grade.distance === 1 ? '' : 's'} off)`;
+
+  const bannerTone = grade.passed
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+    : isClose
+      ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+      : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300';
 
   return (
-    <div
-      className={`inline-flex flex-col items-center rounded-xl border px-4 py-3 ${
-        grade.passed
-          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-          : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
-      }`}
-    >
+    <div className={`inline-flex flex-col items-center rounded-xl border px-4 py-3 ${bannerTone}`}>
       <div className="text-xs font-semibold tracking-wider uppercase">{statusLabel}</div>
       <div className="mt-1.5 flex flex-wrap items-center justify-center font-mono text-xl tracking-wide">
         {grade.diffs.map((seg, idx) => (

@@ -21,14 +21,21 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (this.state.error) {
+      const msg = this.state.error.message || '';
+      const isIdbWakeError =
+        this.state.error.name === 'DatabaseClosedError' ||
+        msg.includes('Connection to Indexed Database server lost');
+
       return (
         <div className="flex min-h-dvh items-center justify-center bg-paper p-6 text-ink dark:bg-slate-950 dark:text-slate-100">
           <div className="w-full max-w-md space-y-3 rounded-3xl border border-stone-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <h1 className="text-lg font-bold text-rose-600 dark:text-rose-400">
-              Something went wrong
+              {isIdbWakeError ? 'Storage connection refreshed' : 'Something went wrong'}
             </h1>
             <p className="font-mono text-xs break-words text-stone-600 dark:text-slate-300">
-              {this.state.error.message}
+              {isIdbWakeError
+                ? 'Safari paused local storage while the app was in the background. Reload to reconnect safely — your saved words are intact.'
+                : msg}
             </p>
             <button
               type="button"

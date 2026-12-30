@@ -14,6 +14,7 @@ const MAX_PULL_PAGES = 500;
 const MIGRATE_CHUNK_SIZE = 80;
 
 let inFlightSync: Promise<void> | null = null;
+let pendingTrailingSync: { userId: string; database: EnformesisDB } | null = null;
 
 async function runSyncInternal(userId: string, database: EnformesisDB): Promise<void> {
   if (userId === 'guest') return;
@@ -21,12 +22,13 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
 
   // 1. Drain transactional outbox sync_queue in <= 100-item AND <= 200KB chunks
   let pushLimitBytes = MAX_PUSH_BYTES;
+  let pushLimitItems = MAX_PUSH_MUTATIONS;
   while (true) {
     const candidates = await database.sync_queue
       .where('status')
       .equals('pending')
       .filter((item) => item.user_id === userId)
-      .limit(MAX_PUSH_MUTATIONS)
+      .limit(pushLimitItems)
       .toArray();
 
     if (candidates.length === 0) break;
@@ -50,6 +52,8 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
         pushLimitBytes = Math.max(16_384, Math.floor(pushLimitBytes / 2));
         continue;
       }
+      // Poison-pill bisection: on a 4xx validation error for a multi-item batch, halve batch size
+      // down to 1 so valid mutations succeed and ONLY the single bad row is retried/dead-lettered.
       if (
         pushRes.status >= 400 &&
         pushRes.status < 500 &&
@@ -58,6 +62,10 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
         pushRes.status !== 413 &&
         pushRes.status !== 429
       ) {
+        if (batch.length > 1) {
+          pushLimitItems = Math.max(1, Math.floor(batch.length / 2));
+          continue;
+        }
         const errText = await pushRes.text().catch(() => `HTTP ${pushRes.status}`);
         for (const item of batch) {
           if (item.seq === undefined) continue;
@@ -71,6 +79,7 @@ async function runSyncInternal(userId: string, database: EnformesisDB): Promise<
       }
       throw new Error(`sync_push_${pushRes.status}`);
     }
+    pushLimitItems = MAX_PUSH_MUTATIONS;
 
     const parsedPush = SyncPushResponseSchema.safeParse(await pushRes.json());
     if (!parsedPush.success) {
@@ -172,8 +181,17 @@ async function runWithSyncLock(userId: string, fn: () => Promise<void>): Promise
 
 export async function syncNow(userId: string, database: EnformesisDB = db): Promise<void> {
   if (userId === 'guest') return;
-  if (inFlightSync) return inFlightSync;
-  return runWithSyncLock(userId, () => runSyncInternal(userId, database));
+  if (inFlightSync) {
+    // Queue one trailing pass so mutations recorded while a sync is mid-flight flush immediately after
+    pendingTrailingSync = { userId, database };
+    return inFlightSync;
+  }
+  await runWithSyncLock(userId, () => runSyncInternal(userId, database));
+  if (pendingTrailingSync) {
+    const next = pendingTrailingSync;
+    pendingTrailingSync = null;
+    await runWithSyncLock(next.userId, () => runSyncInternal(next.userId, next.database));
+  }
 }
 
 export async function runGuestToAccountMigration(
@@ -185,6 +203,18 @@ export async function runGuestToAccountMigration(
     const total = payload.vocab_entries.length + payload.cards.length + payload.review_logs.length;
 
     if (total > 0) {
+      // Snapshot queued mutation_ids before network POST so concurrent local edits made
+      // while /api/sync/migrate-guest is in flight are never mistakenly deleted!
+      const preMigQueue = await database.sync_queue
+        .where('status')
+        .equals('pending')
+        .filter((item) => item.user_id === realUserId && item.entity_type !== 'settings')
+        .toArray();
+      const snapshottedMutationByEntity = new Map<string, string>();
+      for (const q of preMigQueue) {
+        snapshottedMutationByEntity.set(q.entity_id, q.mutation_id);
+      }
+
       const sendChunk = async (chunkPayload: {
         vocab_entries: typeof payload.vocab_entries;
         cards: typeof payload.cards;
@@ -212,7 +242,8 @@ export async function runGuestToAccountMigration(
             (item) =>
               item.user_id === realUserId &&
               item.entity_type !== 'settings' &&
-              chunkEntityIds.has(item.entity_id),
+              chunkEntityIds.has(item.entity_id) &&
+              snapshottedMutationByEntity.get(item.entity_id) === item.mutation_id,
           )
           .delete();
         await applyIdRemapLocally(database, data.idRemap);
