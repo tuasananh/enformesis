@@ -96,9 +96,13 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   });
   let stack: LookupFrame[] = [rootFrame];
 
+  const fullscreenEl =
+    document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : null;
+  const useFixedPosition = fullscreenEl !== null;
+
   const host = document.createElement('div');
   host.id = HOST_ID;
-  host.style.position = 'absolute';
+  host.style.position = useFixedPosition ? 'fixed' : 'absolute';
   host.style.zIndex = '2147483647';
 
   let hasUserInteracted = false;
@@ -120,10 +124,23 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
   actions.className = 'enf-actions';
 
   card.append(head, crumbsSlot, body, actions);
+  // Keep pointer/key events inside the card from triggering host-page video players (e.g. YouTube).
+  for (const evName of ['mousedown', 'mouseup', 'click', 'dblclick'] as const) {
+    card.addEventListener(evName, (e) => e.stopPropagation());
+  }
+  card.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' && isEditableTarget(e.target)) e.stopPropagation();
+  });
   shadow.appendChild(card);
-  document.body.appendChild(host);
+  (fullscreenEl ?? document.body).appendChild(host);
 
-  const positioner = createPopoverPositioner(host, card, payload.rect, payload.cursor);
+  const positioner = createPopoverPositioner(
+    host,
+    card,
+    payload.rect,
+    payload.cursor,
+    useFixedPosition,
+  );
 
   const getCurrentFrame = (): LookupFrame => stack[stack.length - 1] ?? rootFrame;
   const canClickNow = () => Date.now() - lastNavigatedAt > NAV_CLICK_COOLDOWN_MS;
@@ -281,12 +298,16 @@ export async function openLookupPopover(payload: PopoverTriggerPayload) {
     return false;
   };
 
+  const handleFullscreenChange = () => closePopover();
+  document.addEventListener('fullscreenchange', handleFullscreenChange);
+
   activeCleanup = () => {
     closed = true;
     stopGrabMode(false);
     stopThinkingUi();
     positioner.disconnect();
     document.removeEventListener('keydown', handleKeyDown);
+    document.removeEventListener('fullscreenchange', handleFullscreenChange);
   };
 
   const runAiEnrichment = async (frame: LookupFrame) => {

@@ -150,8 +150,14 @@ export function createPopoverPositioner(
   card: HTMLElement,
   rect: DOMRect,
   cursor?: PopoverCursorPoint,
+  fixed = false,
 ): PopoverPositioner {
-  const anchor = createPopoverAnchor(rect, window.scrollX, window.scrollY, cursor);
+  const anchor = createPopoverAnchor(
+    rect,
+    fixed ? 0 : window.scrollX,
+    fixed ? 0 : window.scrollY,
+    cursor,
+  );
   let placement: PopoverPlacement | null = null;
   let lastAllowFlip = true;
   let disconnected = false;
@@ -166,8 +172,8 @@ export function createPopoverPositioner(
       viewport: {
         width: document.documentElement.clientWidth || window.innerWidth,
         height: window.innerHeight,
-        scrollX: window.scrollX,
-        scrollY: window.scrollY,
+        scrollX: fixed ? 0 : window.scrollX,
+        scrollY: fixed ? 0 : window.scrollY,
       },
       card: {
         width: cardRect.width,

@@ -142,7 +142,7 @@ Enformesis helps users look up English vocabulary in context on webpages, YouTub
   Connects to the Enformesis backend API to fetch dictionary definitions, autocomplete suggestions, UK/US pronunciation audio, optional user-triggered AI contextual explanations, account pairing, and vocabulary sync.
   ```
 
-- **Content script on `<all_urls>` & `https://*.youtube.com/watch*`** _(if prompted for broad host access)_:
+- **Content script on `<all_urls>` & `https://*.youtube.com/*`** _(if prompted for broad host access)_:
   ```text
   Enables the core feature: double-clicking any word on any webpage (or YouTube caption/transcript) opens the isolated Shadow DOM lookup popover right beside the word, captures the surrounding sentence when the user chooses to save, and pauses YouTube captions with the current ?t= timestamp. No page data is read or transmitted in the background.
   ```

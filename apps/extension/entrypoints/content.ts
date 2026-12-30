@@ -9,8 +9,13 @@ import {
   openLookupPopover,
 } from '../lib/popover';
 import { readSettings } from '../lib/storage';
-
-const YOUTUBE_CAPTION_SELECTOR = '.ytp-caption-segment, ytd-transcript-segment-renderer';
+import {
+  buildYouTubeSourceMetadata,
+  extractYouTubeCaptionContext,
+  findYouTubeCaptionElement,
+  findYouTubeVideo,
+  YOUTUBE_CAPTION_SELECTOR,
+} from '../lib/youtubeCaptions';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -106,12 +111,18 @@ export default defineContentScript({
       const sel = window.getSelection();
       let rect: DOMRect | null = null;
       let contextSentence = '';
+      let ytCaptionEl: HTMLElement | null = null;
       if (sel && sel.rangeCount > 0) {
         const range = sel.getRangeAt(0);
+        if (window.location.hostname.endsWith('youtube.com')) {
+          ytCaptionEl = findYouTubeCaptionElement(range.commonAncestorContainer);
+        }
         const candidateRect = range.getBoundingClientRect();
         if (candidateRect.width > 0 || candidateRect.height > 0) {
           rect = candidateRect;
-          contextSentence = extractContextSentenceFromRange(range, term);
+          contextSentence = ytCaptionEl
+            ? extractYouTubeCaptionContext(ytCaptionEl)
+            : extractContextSentenceFromRange(range, term);
         }
       }
 
@@ -126,11 +137,23 @@ export default defineContentScript({
         rect = new DOMRect(x, y, 80, 24);
       }
 
+      const isYouTubeWatch =
+        window.location.hostname.endsWith('youtube.com') &&
+        (ytCaptionEl !== null || window.location.pathname.startsWith('/watch'));
+      if (ytCaptionEl) {
+        const video = findYouTubeVideo(document);
+        if (video && !video.paused) video.pause();
+      }
+      const ytSource = isYouTubeWatch
+        ? buildYouTubeSourceMetadata(document, window.location.href, ytCaptionEl)
+        : undefined;
+
       void openLookupPopover({
         term,
         contextSentence,
         rect,
         cursor: recentCursor,
+        ...ytSource,
       });
 
       sendResponse({ ok: true } satisfies ContentScriptAck);

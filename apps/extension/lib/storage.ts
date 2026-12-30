@@ -37,8 +37,10 @@ export const DEFAULT_EXT_SETTINGS: ExtensionSettings = {
   defaultAccent: 'uk',
 };
 
+export const SETTINGS_STORAGE_KEY = 'enformesis_settings';
+
 const KEYS = {
-  settings: 'enformesis_settings',
+  settings: SETTINGS_STORAGE_KEY,
   auth: 'enformesis_auth',
   localCaptures: 'enformesis_local_captures',
   pendingContextLookup: 'enformesis_pending_context_lookup',
